@@ -33,6 +33,7 @@ import {
 import BudgetCategoryIcons from "./BudgetCategoryIcons";
 import AddBudgetModal from "@/components/admin/budget/AddBudgetModal";
 import { useWalletContext } from "@/hooks/useWalletContext";
+import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
 import { useToast } from "@/components/ui/Toast";
 
 interface BudgetDetailData {
@@ -165,10 +166,21 @@ export default function BudgetDetailSheet({
   const startFullDisplay = formatDayMonthYear(startObj);
   const endFullDisplay = formatDayMonthYear(endObj);
 
+  const walletIdStr =
+    budget && typeof budget.walletId === "object"
+      ? budget.walletId?._id
+      : typeof budget?.walletId === "string"
+      ? budget.walletId
+      : undefined;
+  const matchedWallet = wallets.find((w) => w._id === walletIdStr);
+  const walletType =
+    (budget && typeof budget.walletId === "object" && (budget.walletId as { type?: string })?.type) ||
+    matchedWallet?.type;
+
   const walletName =
     budget && typeof budget.walletId === "object" && budget.walletId?.name
       ? budget.walletId.name
-      : "Total";
+      : matchedWallet?.name || "Total";
 
   const totalDays = getDaysBetween(startObj, endObj);
 
@@ -393,7 +405,11 @@ export default function BudgetDetailSheet({
             </div>
 
             <div className="flex items-center gap-3 pt-1">
-              <WalletIcon className="w-5 h-5 text-slate-400 flex-shrink-0" />
+              {walletIdStr ? (
+                <WalletTypeIcon type={walletType} size="sm" />
+              ) : (
+                <WalletIcon className="w-5 h-5 text-slate-400 flex-shrink-0" />
+              )}
               <span className="text-white text-sm font-semibold">
                 {walletName} ({currDisplay})
               </span>

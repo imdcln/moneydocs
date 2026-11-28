@@ -39,28 +39,10 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // If client supplied a deviceId, check whether it is in user's active devices
+    // If client supplied a deviceId, check whether it is revoked or needs registration
     if (deviceId) {
-      const activeDevices = user.devices ?? [];
-
-      // If user has zero active devices recorded (e.g. legacy account or migration),
-      // auto-register current device rather than erroneously kicking them out.
-      if (activeDevices.length === 0) {
-        const ua = req.headers.get("user-agent") || "";
-        const { registerOrUpdateDevice } = await import("@/lib/deviceManager");
-        await registerOrUpdateDevice({
-          userId: user._id,
-          userAgent: ua,
-          clientDeviceId: deviceId,
-          sendNotification: false,
-        });
-        return NextResponse.json({ valid: true, deviceId }, { headers: NO_CACHE_HEADERS });
-      }
-
-      const match = activeDevices.find((d) => d.deviceId === deviceId);
-
-      if (!match) {
-        // Device was disconnected by another session or evicted!
+      // 1. If this device was explicitly disconnected by the user in settings, kick it out
+      if (user.revokedDeviceIds && user.revokedDeviceIds.includes(deviceId)) {
         const res = NextResponse.json(
           {
             valid: false,
@@ -71,6 +53,22 @@ export async function GET(req: NextRequest) {
         );
         clearAllAuthCookies(res);
         return res;
+      }
+
+      // 2. Device is not revoked. Ensure it is registered in user.devices
+      const activeDevices = user.devices ?? [];
+      const match = activeDevices.find((d) => d.deviceId === deviceId);
+
+      if (!match) {
+        const ua = req.headers.get("user-agent") || "";
+        const { registerOrUpdateDevice } = await import("@/lib/deviceManager");
+        await registerOrUpdateDevice({
+          userId: user._id,
+          userAgent: ua,
+          clientDeviceId: deviceId,
+          sendNotification: false,
+        });
+        return NextResponse.json({ valid: true, deviceId }, { headers: NO_CACHE_HEADERS });
       }
 
       // Update last active if older than 2 minutes

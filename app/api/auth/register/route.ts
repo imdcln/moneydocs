@@ -84,6 +84,24 @@ export async function POST(req: NextRequest) {
       { upsert: true, new: true }
     );
 
+    // Register initial device for the new user immediately
+    const userAgent = req.headers.get("user-agent") || "";
+    const cookieDeviceId = req.cookies.get("dclne_device_id")?.value;
+    const headerDeviceId = req.headers.get("x-device-id");
+    const clientDeviceId = (body.deviceId || headerDeviceId || cookieDeviceId || "").trim();
+
+    try {
+      const { registerOrUpdateDevice } = await import("@/lib/deviceManager");
+      await registerOrUpdateDevice({
+        userId: newUser._id,
+        userAgent,
+        clientDeviceId,
+        sendNotification: false,
+      });
+    } catch (devErr) {
+      console.error("[register API] device register error:", devErr);
+    }
+
     return NextResponse.json(
       {
         message: "Account created successfully.",

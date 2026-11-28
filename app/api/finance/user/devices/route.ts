@@ -35,6 +35,9 @@ export async function GET(req: NextRequest) {
       if (i !== currentIdx) d.isCurrent = false;
     });
     user.devices = devices;
+    if (user.revokedDeviceIds?.includes(currentDeviceId)) {
+      user.revokedDeviceIds = user.revokedDeviceIds.filter((id) => id !== currentDeviceId);
+    }
     await user.save();
   } else if (currentDeviceId) {
     // Current device is not registered yet — register it
@@ -53,6 +56,9 @@ export async function GET(req: NextRequest) {
       isCurrent: true,
     });
     user.devices = devices;
+    if (user.revokedDeviceIds?.includes(currentDeviceId)) {
+      user.revokedDeviceIds = user.revokedDeviceIds.filter((id) => id !== currentDeviceId);
+    }
     await user.save();
   }
 
@@ -76,6 +82,10 @@ export async function DELETE(req: NextRequest) {
   user.devices = (user.devices ?? []).filter((d) => d.deviceId !== deviceId);
   if (user.pushSubscriptions) {
     user.pushSubscriptions = user.pushSubscriptions.filter((s) => s.deviceId !== deviceId);
+  }
+  if (!user.revokedDeviceIds) user.revokedDeviceIds = [];
+  if (!user.revokedDeviceIds.includes(deviceId)) {
+    user.revokedDeviceIds.push(deviceId);
   }
   await user.save();
 

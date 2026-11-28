@@ -5,11 +5,13 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
   Wallet as WalletIcon,
+  Globe,
   ChevronRight,
   Check,
   AlertCircle,
   FolderPlus,
 } from "lucide-react";
+import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
 import CategoryIcon, { AllCategoriesGlobeGraphic } from "@/components/ui/CategoryIcon";
 import { CalendarIcon } from "@/components/ui/AppIcons";
 import { CATEGORIES_TREE, getCategoryDisplayName, getCategoriesDisplayLabel } from "@/lib/categories";
@@ -24,13 +26,14 @@ import {
   getBudgetCategoryIcons,
 } from "@/lib/budgetUtils";
 import BudgetCategoryIcons from "./BudgetCategoryIcons";
-import CustomKeypad, { safeEvaluateMath } from "@/components/admin/CustomKeypad";
+import { CustomKeypadDrawer, safeEvaluateMath } from "@/components/admin/CustomKeypad";
 import SelectTimeRangeModal from "./SelectTimeRangeModal";
 import SelectCategoryModal, { CategoryKey } from "./SelectCategoryModal";
 
 interface Wallet {
   _id: string;
   name: string;
+  type?: string;
   currency: string;
 }
 
@@ -175,95 +178,13 @@ export default function AddBudgetModal({
     });
   }, [isOpen, initialBudget, initialWalletId, initialPeriodType]);
 
-  const rawAmountRef = useRef(rawAmount);
-  rawAmountRef.current = rawAmount;
-
   const handleKeypadSubmit = () => {
-    if (/[+×÷\-\*\/]/.test(rawAmountRef.current)) {
-      setRawAmount(safeEvaluateMath(rawAmountRef.current));
+    if (/[+×÷\-\*\/]/.test(rawAmount)) {
+      setRawAmount(safeEvaluateMath(rawAmount));
     } else {
       setIsKeypadOpen(false);
     }
   };
-
-  // Physical keyboard support while keypad is open:
-  // digits (0-9, including laptop numpads), decimal, operators, backspace, clear, Enter, Escape
-  useEffect(() => {
-    if (!isKeypadOpen) return;
-
-    const onKey = (e: KeyboardEvent) => {
-      // Don't intercept if focus is inside an input, textarea, or select
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-
-      if (e.key === "Enter") {
-        e.preventDefault();
-        handleKeypadSubmit();
-        return;
-      }
-
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setIsKeypadOpen(false);
-        return;
-      }
-
-      // Digits 0-9 (matches top number row and laptop/numpad numbers)
-      if (/^[0-9]$/.test(e.key)) {
-        e.preventDefault();
-        setRawAmount((prev) => {
-          if (prev === "0") return e.key;
-          if (prev.length >= 15) return prev;
-          return prev + e.key;
-        });
-        return;
-      }
-
-      // Decimal point
-      if (e.key === "." || e.key === ",") {
-        e.preventDefault();
-        setRawAmount((prev) => {
-          if (!prev) return "0.";
-          if (prev.includes(".")) return prev;
-          return prev + ".";
-        });
-        return;
-      }
-
-      // Math operators
-      if (e.key === "+" || e.key === "-" || e.key === "*" || e.key === "/") {
-        e.preventDefault();
-        const op = e.key === "*" ? "×" : e.key === "/" ? "÷" : e.key;
-        setRawAmount((prev) => {
-          if (!prev) return prev;
-          const last = prev[prev.length - 1];
-          if (["+", "-", "×", "÷"].includes(last)) return prev.slice(0, -1) + op;
-          return prev + op;
-        });
-        return;
-      }
-
-      // Backspace
-      if (e.key === "Backspace") {
-        e.preventDefault();
-        setRawAmount((prev) => {
-          if (prev.length <= 1) return "0";
-          return prev.slice(0, -1);
-        });
-        return;
-      }
-
-      // Clear (c / C / Delete)
-      if (e.key === "c" || e.key === "C" || e.key === "Delete") {
-        e.preventDefault();
-        setRawAmount("0");
-        return;
-      }
-    };
-
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isKeypadOpen]);
 
   const selectedWallet = wallets.find((w) => w._id === walletId);
   const walletDisplayName = selectedWallet ? selectedWallet.name : "Total";
@@ -513,7 +434,11 @@ export default function AddBudgetModal({
                   className="flex items-center justify-between p-4 cursor-pointer hover:bg-white/[0.02] active:bg-white/[0.04] transition-colors"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <WalletIcon className="w-5 h-5 text-slate-400 flex-shrink-0" />
+                    {selectedWallet ? (
+                      <WalletTypeIcon type={selectedWallet.type} size="sm" />
+                    ) : (
+                      <Globe className="w-5 h-5 text-[var(--color-primary-light)] flex-shrink-0" />
+                    )}
                     <span className="text-white text-sm font-medium truncate">
                       {walletDisplayName}
                     </span>
@@ -550,8 +475,8 @@ export default function AddBudgetModal({
                         walletId === w._id ? "bg-[var(--color-primary-subtle)] text-[var(--color-primary-light)]" : "text-slate-300 hover:bg-white/5"
                       }`}
                     >
-                      <span className="flex items-center gap-1.5">
-                        <WalletIcon className="w-3.5 h-3.5 text-slate-400" />
+                      <span className="flex items-center gap-2">
+                        <WalletTypeIcon type={w.type} size="xs" />
                         {w.name} ({w.currency})
                       </span>
                       {walletId === w._id && <Check className="w-4 h-4 text-[var(--color-primary-light)]" />}
@@ -607,55 +532,31 @@ export default function AddBudgetModal({
           </motion.div>
 
           {/* Floating Custom Keypad - slides up from bottom covering bottom nav */}
-          <AnimatePresence>
-            {isKeypadOpen && (
-              <>
-                <motion.div
-                  key="keypad-overlay"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.15 }}
-                  onClick={() => setIsKeypadOpen(false)}
-                  className="fixed inset-0 z-[75] bg-black/50"
-                />
-                <motion.div
-                  key="keypad-panel"
-                  initial={{ y: "100%" }}
-                  animate={{ y: 0 }}
-                  exit={{ y: "100%" }}
-                  transition={{ type: "spring", damping: 30, stiffness: 350 }}
-                  className="fixed bottom-0 left-0 right-0 z-[80] w-full max-w-lg mx-auto bg-[#18191f] border-t border-white/10 rounded-t-3xl shadow-2xl px-4 pt-3 pb-6"
+          <CustomKeypadDrawer
+            isOpen={isKeypadOpen}
+            onClose={() => setIsKeypadOpen(false)}
+            title="Amount"
+            currencyCode={displayCurrencyCode}
+            displayValue={formatThousands(rawAmount) || "0"}
+            value={rawAmount}
+            onChange={(val) => setRawAmount(val)}
+            onSubmit={handleKeypadSubmit}
+            quickOptions="none"
+            clearValue="0"
+            overlayClassName="bg-black/50"
+            panelClassName="pb-6"
+            footer={
+              <div className="px-2 pt-3 pb-2 border-t border-white/8 mt-2">
+                <button
+                  type="button"
+                  onClick={handleKeypadSubmit}
+                  className="w-full py-3.5 rounded-full bg-[#26282f] hover:bg-[#32353e] active:bg-[#1f2026] text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] text-center cursor-pointer"
                 >
-                  <div className="flex justify-center mb-3">
-                    <div className="w-10 h-1 rounded-full bg-white/20" />
-                  </div>
-                  <div className="flex items-center justify-between px-2 pb-3 border-b border-white/6 mb-2">
-                    <span className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Amount</span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-slate-400 bg-white/6 px-2 py-0.5 rounded-lg">{displayCurrencyCode}</span>
-                      <span className="text-2xl font-extrabold tracking-tight" style={{ color: "var(--color-primary-light)" }}>{formatThousands(rawAmount) || "0"}</span>
-                    </div>
-                  </div>
-                  <CustomKeypad
-                    value={rawAmount}
-                    onChange={(val) => setRawAmount(val)}
-                    onSubmit={handleKeypadSubmit}
-                    showQuickChips={false}
-                  />
-                  <div className="px-2 pt-3 pb-2 border-t border-white/8 mt-2">
-                    <button
-                      type="button"
-                      onClick={handleKeypadSubmit}
-                      className="w-full py-3.5 rounded-full bg-[#26282f] hover:bg-[#32353e] active:bg-[#1f2026] text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] text-center cursor-pointer"
-                    >
-                      Done
-                    </button>
-                  </div>
-                </motion.div>
-              </>
-            )}
-          </AnimatePresence>
+                  Done
+                </button>
+              </div>
+            }
+          />
 
           {/* Sub Modals */}
           <SelectTimeRangeModal

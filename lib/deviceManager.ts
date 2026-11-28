@@ -83,6 +83,11 @@ export async function registerOrUpdateDevice({
       ? clientDeviceId.trim()
       : generateDeviceHash(userAgent, ip);
 
+  // If this device was previously marked revoked, un-revoke it upon authentication
+  if (user.revokedDeviceIds && user.revokedDeviceIds.includes(effectiveDeviceId)) {
+    user.revokedDeviceIds = user.revokedDeviceIds.filter((id) => id !== effectiveDeviceId);
+  }
+
   const { name: parsedName, type: parsedType } = parseDeviceName(userAgent);
 
   let devices: IUserDevice[] = Array.isArray(user.devices) ? [...user.devices] : [];

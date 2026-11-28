@@ -32,9 +32,10 @@ import {
 import { getCategoryDisplayName } from "@/lib/categories";
 import CategoryIcon from "@/components/ui/CategoryIcon";
 import CategoryPickerModal from "./CategoryPickerModal";
+import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
 import WithPeopleModal from "./WithPeopleModal";
 import SelectEventModal from "./SelectEventModal";
-import CustomKeypad, { safeEvaluateMath } from "./CustomKeypad";
+import { CustomKeypadDrawer, safeEvaluateMath } from "./CustomKeypad";
 import { useWalletContext } from "@/hooks/useWalletContext";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import { CalendarIcon, CustomDatePicker } from "@/components/ui/AppIcons";
@@ -72,15 +73,19 @@ export default function AddTransactionModal() {
     description?: string;
     count: number;
     forAmount: number;
+    forCurrency: string;
+    forType: TabType;
   } | null>(null);
   const [isUserManualCategory, setIsUserManualCategory] = useState(false);
   const [isUserManualDescription, setIsUserManualDescription] = useState(false);
-  const [frequentSuggestions, setFrequentSuggestions] = useState<
-    Record<
+  const [frequentSuggestions, setFrequentSuggestions] = useState<{
+    currency: string;
+    type: TabType;
+    data: Record<
       string,
       { category: string; subCategory?: string; description?: string; count: number }
-    >
-  >({});
+    >;
+  } | null>(null);
   const autoAppliedRef = useRef<typeof autoAppliedInfo>(null);
   const isUserManualCategoryRef = useRef(false);
   const isUserManualDescriptionRef = useRef(false);
@@ -141,7 +146,6 @@ export default function AddTransactionModal() {
   const keyboardHeight = useKeyboardOffset();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const handleKeypadSubmitRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     if (amountError) {
@@ -190,75 +194,6 @@ export default function AddTransactionModal() {
     }
   }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Physical keyboard support while keypad is open:
-  // digits, operators, decimal, backspace, C (clear), Enter, Escape
-  useEffect(() => {
-    if (!isKeypadOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      // Don't intercept if focus is inside a text input / textarea
-      const tag = (e.target as HTMLElement).tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-
-      if (e.key === "Enter") {
-        e.preventDefault();
-        handleKeypadSubmitRef.current();
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setIsKeypadOpen(false);
-        return;
-      }
-      // Digits 0-9
-      if (/^[0-9]$/.test(e.key)) {
-        e.preventDefault();
-        setRawAmount((prev) => {
-          if (prev === "0") return e.key;
-          if (prev.length >= 15) return prev;
-          return prev + e.key;
-        });
-        return;
-      }
-      // Decimal point
-      if (e.key === "." || e.key === ",") {
-        e.preventDefault();
-        setRawAmount((prev) => {
-          if (!prev) return "0.";
-          if (prev.includes(".")) return prev;
-          return prev + ".";
-        });
-        return;
-      }
-      // Operators
-      if (e.key === "+" || e.key === "-" || e.key === "*" || e.key === "/") {
-        e.preventDefault();
-        const op = e.key === "*" ? "×" : e.key === "/" ? "÷" : e.key;
-        setRawAmount((prev) => {
-          if (!prev) return prev;
-          const last = prev[prev.length - 1];
-          if (["+", "-", "×", "÷"].includes(last)) return prev.slice(0, -1) + op;
-          return prev + op;
-        });
-        return;
-      }
-      // Backspace
-      if (e.key === "Backspace") {
-        e.preventDefault();
-        setRawAmount((prev) => prev.slice(0, -1));
-        return;
-      }
-      // C / Delete — clear
-      if (e.key === "c" || e.key === "C" || e.key === "Delete") {
-        e.preventDefault();
-        setRawAmount("");
-        return;
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isKeypadOpen]);
-
   // Close wallet dropdown on outside click
   useEffect(() => {
     if (!isWalletDropdownOpen) return;
@@ -299,20 +234,28 @@ export default function AddTransactionModal() {
   // Fetch frequent suggestions map for the active currency & transaction type
   useEffect(() => {
     if (!isOpen) return;
+    const controller = new AbortController();
+
     const fetchFrequent = async () => {
       try {
         const res = await fetch(
           `/api/finance/transactions/suggest-category?currency=${encodeURIComponent(
             currency
-          )}&type=${encodeURIComponent(activeTab)}`
+          )}&type=${encodeURIComponent(activeTab)}`,
+          { signal: controller.signal }
         );
-        if (res.ok) {
+        if (res.ok && !controller.signal.aborted) {
           const data = await res.json();
-          if (data?.suggestions) {
-            setFrequentSuggestions(data.suggestions);
+          if (data?.suggestions && !controller.signal.aborted) {
+            setFrequentSuggestions({
+              currency,
+              type: activeTab,
+              data: data.suggestions,
+            });
           }
         }
-      } catch {
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") return;
         // non-blocking
       }
     };
@@ -320,7 +263,10 @@ export default function AddTransactionModal() {
 
     const onTxAdded = () => fetchFrequent();
     window.addEventListener("transaction-added", onTxAdded);
-    return () => window.removeEventListener("transaction-added", onTxAdded);
+    return () => {
+      controller.abort();
+      window.removeEventListener("transaction-added", onTxAdded);
+    };
   }, [isOpen, currency, activeTab]);
 
   // Fetch previous descriptions for smart autocomplete — filtered by exact category + subCategory
@@ -357,6 +303,8 @@ export default function AddTransactionModal() {
 
   // Auto-apply category and description based on transaction frequency (>= 3 transactions)
   useEffect(() => {
+    if (!isOpen || isSplitMode) return;
+
     const evaluated = safeEvaluateMath(rawAmount);
     const numericAmount = parseFloat(evaluated);
 
@@ -377,16 +325,27 @@ export default function AddTransactionModal() {
       return;
     }
 
-    // 1. Instant check against preloaded frequent suggestions
-    const cachedMatch = frequentSuggestions[String(numericAmount)];
+    // Respect manual category selection — do not overwrite category, description, or autoAppliedInfo
+    if (isUserManualCategoryRef.current) {
+      return;
+    }
+
+    const controller = new AbortController();
+
+    // 1. Instant check against preloaded frequent suggestions (only if matching current currency & type)
+    const cachedMatch =
+      frequentSuggestions &&
+      frequentSuggestions.currency === currency &&
+      frequentSuggestions.type === activeTab
+        ? frequentSuggestions.data[String(numericAmount)]
+        : undefined;
     if (cachedMatch) {
       const t = setTimeout(() => {
-        if (!isUserManualCategoryRef.current) {
-          setCategory(cachedMatch.category);
-          setSubCategory(cachedMatch.subCategory);
-        }
-        if (!isUserManualDescriptionRef.current && cachedMatch.description) {
-          setDescription(cachedMatch.description);
+        if (controller.signal.aborted || isUserManualCategoryRef.current) return;
+        setCategory(cachedMatch.category);
+        setSubCategory(cachedMatch.subCategory);
+        if (!isUserManualDescriptionRef.current) {
+          setDescription(cachedMatch.description || "");
         }
         setAutoAppliedInfo({
           category: cachedMatch.category,
@@ -394,9 +353,14 @@ export default function AddTransactionModal() {
           description: cachedMatch.description,
           count: cachedMatch.count,
           forAmount: numericAmount,
+          forCurrency: currency,
+          forType: activeTab,
         });
       }, 0);
-      return () => clearTimeout(t);
+      return () => {
+        controller.abort();
+        clearTimeout(t);
+      };
     }
 
     // 2. Debounced fallback in case not yet cached
@@ -405,17 +369,22 @@ export default function AddTransactionModal() {
         const res = await fetch(
           `/api/finance/transactions/suggest-category?amount=${numericAmount}&currency=${encodeURIComponent(
             currency
-          )}&type=${encodeURIComponent(activeTab)}`
+          )}&type=${encodeURIComponent(activeTab)}`,
+          { signal: controller.signal }
         );
-        if (!res.ok) return;
+        if (!res.ok || controller.signal.aborted) return;
         const data = await res.json();
+        if (controller.signal.aborted) return;
+
+        // Verify the amount hasn't changed while the request was in flight
+        const latestAmount = parseFloat(safeEvaluateMath(rawAmountRef.current));
+        if (latestAmount !== numericAmount || isUserManualCategoryRef.current) return;
+
         if (data?.suggestion) {
-          if (!isUserManualCategoryRef.current) {
-            setCategory(data.suggestion.category);
-            setSubCategory(data.suggestion.subCategory);
-          }
-          if (!isUserManualDescriptionRef.current && data.suggestion.description) {
-            setDescription(data.suggestion.description);
+          setCategory(data.suggestion.category);
+          setSubCategory(data.suggestion.subCategory);
+          if (!isUserManualDescriptionRef.current) {
+            setDescription(data.suggestion.description || "");
           }
           setAutoAppliedInfo({
             category: data.suggestion.category,
@@ -423,27 +392,36 @@ export default function AddTransactionModal() {
             description: data.suggestion.description,
             count: data.suggestion.count,
             forAmount: numericAmount,
+            forCurrency: currency,
+            forType: activeTab,
           });
         } else {
-          // If previously auto-applied for an amount that no longer has 3+ frequent category, clear it
-          if (autoAppliedRef.current && autoAppliedRef.current.forAmount !== numericAmount) {
-            if (!isUserManualCategoryRef.current) {
-              setCategory("");
-              setSubCategory(undefined);
-            }
+          // Clear previously auto-applied suggestion if amount/currency/type changed to one without 3+ matches
+          if (
+            autoAppliedRef.current &&
+            (autoAppliedRef.current.forAmount !== numericAmount ||
+              autoAppliedRef.current.forCurrency !== currency ||
+              autoAppliedRef.current.forType !== activeTab)
+          ) {
+            setCategory("");
+            setSubCategory(undefined);
             if (!isUserManualDescriptionRef.current) {
               setDescription("");
             }
             setAutoAppliedInfo(null);
           }
         }
-      } catch {
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") return;
         // Ignore network errors
       }
     }, 250);
 
-    return () => clearTimeout(timer);
-  }, [rawAmount, currency, activeTab, frequentSuggestions]);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [isOpen, isSplitMode, rawAmount, currency, activeTab, frequentSuggestions]);
 
   const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value.replace(/[^0-9.+\-*/\u00d7\u00f7]/g, "").slice(0, 16);
@@ -598,7 +576,6 @@ export default function AddTransactionModal() {
   };
 
   const handleAmountEnter = () => {
-    handleKeypadSubmitRef.current = handleAmountEnter;
     if (/[+×÷*/-]/.test(rawAmount)) {
       setRawAmount(safeEvaluateMath(rawAmount));
     }
@@ -672,7 +649,7 @@ export default function AddTransactionModal() {
                   const isActive = activeTab === tab;
                   const label = tab === "EXPENSE" ? "Expense" : tab === "INCOME" ? "Income" : "Debt/Loan";
                   return (
-                    <button key={tab} onClick={() => { setActiveTab(tab); setCategory(""); setSubCategory(undefined); setIsUserManualCategory(false); setIsUserManualDescription(false); setAutoAppliedInfo(null); setCategoryError(false); }}
+                    <button key={tab} onClick={() => { if (tab === activeTab) return; setActiveTab(tab); setCategory(""); setSubCategory(undefined); setDescription(""); setIsUserManualCategory(false); setIsUserManualDescription(false); setAutoAppliedInfo(null); setCategoryError(false); }}
                       className={`py-2 rounded-xl text-xs font-semibold transition-all duration-200 ${isActive ? "bg-[var(--color-primary-subtle)] text-[var(--color-primary-light)] shadow-sm border border-[var(--color-primary-border)]" : "text-slate-400 hover:text-slate-200"}`}>
                       {label}
                     </button>
@@ -685,7 +662,7 @@ export default function AddTransactionModal() {
               {/* Wallet Row */}
               <div className="flex items-center justify-between py-2 border-b border-white/6">
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-[#1d1f25] flex items-center justify-center text-slate-300"><WalletIcon className="w-5 h-5" /></div>
+                  <WalletTypeIcon type={selectedWallet?.type} size="md" />
                   <span className="text-white font-medium text-sm">{selectedWallet?.name || "Cash"}</span>
                 </div>
                 <div className="relative" ref={walletDropdownRef}>
@@ -1257,61 +1234,61 @@ export default function AddTransactionModal() {
           </motion.div>
 
           {/* Floating Custom Keypad — slides up from bottom only when amount tapped */}
-          <AnimatePresence>
-            {isKeypadOpen && (
-              <>
-                <motion.div key="keypad-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                  transition={{ duration: 0.15 }} onClick={() => setIsKeypadOpen(false)}
-                  className="fixed inset-0 z-[75] bg-black/40" />
-                <motion.div key="keypad-panel" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }}
-                  transition={{ type: "spring", damping: 30, stiffness: 350 }}
-                  className="fixed bottom-0 left-0 right-0 z-[80] w-full max-w-lg mx-auto bg-[#18191f] border-t border-white/10 rounded-t-3xl shadow-2xl px-4 pt-3">
-                  <div className="flex justify-center mb-3"><div className="w-10 h-1 rounded-full bg-white/20" /></div>
-                  <div className="flex items-center justify-between px-2 pb-3 border-b border-white/6 mb-2">
-                    <span className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Amount</span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-slate-400 bg-white/6 px-2 py-0.5 rounded-lg">{currency}</span>
-                      <span className="text-2xl font-extrabold text-[var(--color-primary-light)] tracking-tight">{formatDisplayAmount(rawAmount)}</span>
-                    </div>
+          <CustomKeypadDrawer
+            isOpen={isKeypadOpen}
+            onClose={() => setIsKeypadOpen(false)}
+            title="Amount"
+            currencyCode={currency}
+            displayValue={formatDisplayAmount(rawAmount)}
+            value={rawAmount}
+            onChange={(val) => setRawAmount(val)}
+            onSubmit={handleAmountEnter}
+            submitOnMathEvaluate={true}
+            quickOptions="amounts"
+            banner={
+              autoAppliedInfo ? (
+                <div className="flex items-center justify-between px-3 py-1.5 mb-2.5 rounded-xl bg-[var(--color-primary-subtle)] border border-[var(--color-primary-border)] text-xs text-[var(--color-primary-light)] animate-fade-in">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Sparkles className="w-3.5 h-3.5 flex-shrink-0 animate-pulse" />
+                    <span className="truncate">
+                      Auto-applied: <strong className="font-bold">{getCategoryDisplayName(autoAppliedInfo.category, autoAppliedInfo.subCategory)}</strong>
+                      {autoAppliedInfo.description && (
+                        <span className="opacity-90 font-normal"> · &ldquo;{autoAppliedInfo.description}&rdquo;</span>
+                      )}
+                    </span>
                   </div>
-                  {autoAppliedInfo && (
-                    <div className="flex items-center justify-between px-3 py-1.5 mb-2.5 rounded-xl bg-[var(--color-primary-subtle)] border border-[var(--color-primary-border)] text-xs text-[var(--color-primary-light)] animate-fade-in">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Sparkles className="w-3.5 h-3.5 flex-shrink-0 animate-pulse" />
-                        <span className="truncate">
-                          Auto-applied: <strong className="font-bold">{getCategoryDisplayName(autoAppliedInfo.category, autoAppliedInfo.subCategory)}</strong>
-                          {autoAppliedInfo.description && (
-                            <span className="opacity-90 font-normal"> · &ldquo;{autoAppliedInfo.description}&rdquo;</span>
-                          )}
-                        </span>
-                      </div>
-                      <span className="text-[10px] opacity-80 flex-shrink-0 ml-2 font-semibold">
-                        {autoAppliedInfo.count} frequent txs
-                      </span>
-                    </div>
-                  )}
-                  <CustomKeypad value={rawAmount} onChange={(val) => setRawAmount(val)} onSubmit={handleAmountEnter} showQuickChips={true} />
-                  {/* Save & image buttons inside keypad panel */}
-                  <div className="flex items-center gap-3 px-2 pt-3 pb-5 border-t border-white/8 mt-2">
-                    <button type="button" onClick={handleSaveFromKeypad} disabled={saving}
-                      className="flex-1 py-3.5 rounded-full bg-[#26282f] hover:bg-[#32353e] active:bg-[#1f2026] text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] disabled:opacity-50 text-center cursor-pointer">
-                      {saving ? "Saving..." : "Save"}
-                    </button>
-                    <button type="button" onClick={() => { setIsKeypadOpen(false); fileInputRef.current?.click(); }}
-                      className="w-12 h-12 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white flex items-center justify-center shadow-lg active:scale-95 transition-all flex-shrink-0 cursor-pointer"
-                      style={{ boxShadow: "0 6px 16px var(--color-primary-glow)" }}
-                      title="Attach photo / receipt">
-                      <ImageIcon className="w-5 h-5 stroke-[2.2]" />
-                    </button>
-                  </div>
-                </motion.div>
-              </>
-            )}
-          </AnimatePresence>
+                  <span className="text-[10px] opacity-80 flex-shrink-0 ml-2 font-semibold">
+                    {autoAppliedInfo.count} frequent txs
+                  </span>
+                </div>
+              ) : undefined
+            }
+            footer={
+              <div className="flex items-center gap-3 px-2 pt-3 pb-5 border-t border-white/8 mt-2">
+                <button
+                  type="button"
+                  onClick={handleSaveFromKeypad}
+                  disabled={saving}
+                  className="flex-1 py-3.5 rounded-full bg-[#26282f] hover:bg-[#32353e] active:bg-[#1f2026] text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] disabled:opacity-50 text-center cursor-pointer"
+                >
+                  {saving ? "Saving..." : "Save"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setIsKeypadOpen(false); fileInputRef.current?.click(); }}
+                  className="w-12 h-12 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white flex items-center justify-center shadow-lg active:scale-95 transition-all flex-shrink-0 cursor-pointer"
+                  style={{ boxShadow: "0 6px 16px var(--color-primary-glow)" }}
+                  title="Attach photo / receipt"
+                >
+                  <ImageIcon className="w-5 h-5 stroke-[2.2]" />
+                </button>
+              </div>
+            }
+          />
 
           <CategoryPickerModal isOpen={isCategoryPickerOpen} onClose={() => setIsCategoryPickerOpen(false)}
             type={activeTab} selectedCategory={category} selectedSubCategory={subCategory}
-            onSelect={(cat, subCat) => { setCategory(cat); setSubCategory(subCat); setIsUserManualCategory(true); setAutoAppliedInfo(null); }} />
+            onSelect={(cat, subCat) => { setCategory(cat); setSubCategory(subCat); setDescription(""); setIsUserManualCategory(true); setIsUserManualDescription(false); setAutoAppliedInfo(null); }} />
 
           <WithPeopleModal
             isOpen={isWithModalOpen}

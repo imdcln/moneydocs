@@ -19,23 +19,20 @@ import {
   Sliders,
   LogOut,
   GripVertical,
-  Banknote,
-  Landmark,
-  Smartphone,
-  TrendingUp,
-  Layers,
   AlertTriangle,
 } from "lucide-react";
 import {
   formatMoney,
+  formatThousands,
   SUPPORTED_CURRENCIES,
   getCurrencyDisplayCode,
   CURRENCY_INFO,
   SupportedCurrency,
 } from "@/lib/currency";
-import { WalletGraphic } from "@/components/ui/AppIcons";
+import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
+import { WALLET_TYPE_OPTIONS } from "@/lib/walletTypes";
+import { CustomKeypadDrawer, safeEvaluateMath } from "@/components/admin/CustomKeypad";
 import { useToast } from "@/components/ui/Toast";
-import TransferModal from "@/components/admin/TransferModal";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
 
 export interface Wallet {
@@ -68,64 +65,6 @@ export interface Wallet {
   ownerImage?: string;
   ownerProfileColor?: string;
 }
-
-interface WalletTypeOption {
-  value: string;
-  label: string;
-  description: string;
-  icon: React.ComponentType<{ className?: string }>;
-  color: string;
-  bgColor: string;
-  borderColor: string;
-}
-
-const WALLET_TYPE_OPTIONS: WalletTypeOption[] = [
-  {
-    value: "CASH",
-    label: "Cash",
-    description: "Physical cash, paper bills & coins",
-    icon: Banknote,
-    color: "text-emerald-400",
-    bgColor: "bg-emerald-500/10",
-    borderColor: "border-emerald-500/20",
-  },
-  {
-    value: "BANK",
-    label: "Bank Account",
-    description: "Checking, savings & debit accounts",
-    icon: Landmark,
-    color: "text-blue-400",
-    bgColor: "bg-blue-500/10",
-    borderColor: "border-blue-500/20",
-  },
-  {
-    value: "E_WALLET",
-    label: "E-Wallet",
-    description: "Digital wallet & mobile payment apps",
-    icon: Smartphone,
-    color: "text-purple-400",
-    bgColor: "bg-purple-500/10",
-    borderColor: "border-purple-500/20",
-  },
-  {
-    value: "INVESTMENT",
-    label: "Investment",
-    description: "Stocks, crypto, mutual funds & bonds",
-    icon: TrendingUp,
-    color: "text-amber-400",
-    bgColor: "bg-amber-500/10",
-    borderColor: "border-amber-500/20",
-  },
-  {
-    value: "OTHER",
-    label: "Other",
-    description: "Gift cards, vouchers & other assets",
-    icon: Layers,
-    color: "text-slate-400",
-    bgColor: "bg-slate-500/10",
-    borderColor: "border-slate-500/20",
-  },
-];
 
 const TYPE_DEFAULT_ICONS: Record<string, string> = {
   CASH: "💵",
@@ -202,7 +141,7 @@ function DraggableWalletItem({
           onClick={() => onSelectWallet?.(wallet._id)}
           className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer"
         >
-          <WalletGraphic size={40} />
+          <WalletTypeIcon type={wallet.type} size="lg" />
 
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
@@ -267,9 +206,10 @@ export default function WalletManagerModal({
   const [currency, setCurrency] = useState("IDR");
   const [saving, setSaving] = useState(false);
 
-  // Custom dropdown states for Create New Wallet
+  // Custom dropdown & keypad states for Create New Wallet
   const [isCreateTypeDropdownOpen, setIsCreateTypeDropdownOpen] = useState(false);
   const [isCreateCurrencyDropdownOpen, setIsCreateCurrencyDropdownOpen] = useState(false);
+  const [isKeypadOpen, setIsKeypadOpen] = useState(false);
   const createTypeDropdownRef = useRef<HTMLDivElement>(null);
   const createCurrencyDropdownRef = useRef<HTMLDivElement>(null);
 
@@ -305,9 +245,6 @@ export default function WalletManagerModal({
   // 3-dot dropdown menu state
   const [activeMenuWalletId, setActiveMenuWalletId] = useState<string | null>(null);
   const [menuPosition, setMenuPosition] = useState<{ top: number; right: number } | null>(null);
-
-  // Transfer modal state
-  const [transferOpen, setTransferOpen] = useState(false);
 
   // Confirm delete state
   const [confirm, setConfirm] = useState<ConfirmDialogState>({
@@ -402,7 +339,7 @@ export default function WalletManagerModal({
           name: name.trim(),
           type,
           currency,
-          balance: parseFloat(balance) || 0,
+          balance: parseFloat(safeEvaluateMath(balance || "0").replace(/,/g, "")) || 0,
           icon: TYPE_DEFAULT_ICONS[type] || "💳",
         }),
       });
@@ -419,6 +356,7 @@ export default function WalletManagerModal({
         setShowAddForm(false);
         setIsCreateTypeDropdownOpen(false);
         setIsCreateCurrencyDropdownOpen(false);
+        setIsKeypadOpen(false);
         toast("Wallet created successfully", "success");
       } else {
         toast("Failed to create wallet", "error");
@@ -535,7 +473,7 @@ export default function WalletManagerModal({
     <>
       <AnimatePresence>
         {isOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pb-24 sm:pb-6">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -548,7 +486,7 @@ export default function WalletManagerModal({
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="relative z-10 w-full max-w-md bg-[#131418] border border-white/10 rounded-3xl p-6 shadow-2xl max-h-[85vh] flex flex-col"
+              className="relative z-10 w-full max-w-md bg-[#131418] border border-white/10 rounded-3xl p-6 shadow-2xl max-h-[calc(100dvh-7.5rem)] sm:max-h-[82vh] flex flex-col overscroll-contain"
             >
               {/* Header */}
               <div className="flex items-center justify-between pb-4 border-b border-white/8">
@@ -567,7 +505,7 @@ export default function WalletManagerModal({
               </div>
 
               {/* List */}
-              <div className="flex-1 overflow-y-auto space-y-3 py-4 pr-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="flex-1 overflow-y-auto overscroll-contain space-y-3 py-4 pr-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {syncedWallets.length === 0 && !showAddForm ? (
                   <div className="text-center py-8 text-slate-500">
                     <WalletIcon className="w-10 h-10 mx-auto mb-2 opacity-50" />
@@ -645,7 +583,6 @@ export default function WalletManagerModal({
                     {(() => {
                       const selectedTypeOption =
                         WALLET_TYPE_OPTIONS.find((opt) => opt.value === type) || WALLET_TYPE_OPTIONS[0];
-                      const SelectedTypeIcon = selectedTypeOption.icon;
                       const selectedCurrencyInfo =
                         CURRENCY_INFO[currency as SupportedCurrency] || {
                           name: currency,
@@ -668,15 +605,12 @@ export default function WalletManagerModal({
                               onClick={() => {
                                 setIsCreateTypeDropdownOpen((v) => !v);
                                 setIsCreateCurrencyDropdownOpen(false);
+                                setIsKeypadOpen(false);
                               }}
                               className="w-full flex items-center justify-between bg-[#16171b] border border-white/10 hover:border-white/20 rounded-xl px-3 py-2.5 text-xs text-white outline-none focus:border-[var(--color-primary)] transition-all cursor-pointer"
                             >
                               <div className="flex items-center gap-2 min-w-0">
-                                <div
-                                  className={`w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0 ${selectedTypeOption.bgColor} border ${selectedTypeOption.borderColor}`}
-                                >
-                                  <SelectedTypeIcon className={`w-3 h-3 ${selectedTypeOption.color}`} />
-                                </div>
+                                <WalletTypeIcon type={selectedTypeOption.value} size="xs" />
                                 <span className="font-semibold text-xs truncate text-white">
                                   {selectedTypeOption.label}
                                 </span>
@@ -691,7 +625,6 @@ export default function WalletManagerModal({
                             {isCreateTypeDropdownOpen && (
                               <div className="absolute left-0 top-[calc(100%+6px)] z-[85] w-72 max-h-60 bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
                                 {WALLET_TYPE_OPTIONS.map((opt) => {
-                                  const IconComp = opt.icon;
                                   const isSelected = type === opt.value;
                                   return (
                                     <button
@@ -709,11 +642,7 @@ export default function WalletManagerModal({
                                       }`}
                                     >
                                       <div className="flex items-center gap-2.5 min-w-0">
-                                        <div
-                                          className={`w-7 h-7 rounded-xl flex items-center justify-center flex-shrink-0 ${opt.bgColor} border ${opt.borderColor}`}
-                                        >
-                                          <IconComp className={`w-3.5 h-3.5 ${opt.color}`} />
-                                        </div>
+                                        <WalletTypeIcon type={opt.value} size="sm" />
                                         <div className="truncate text-left">
                                           <div className="flex items-center gap-1.5">
                                             <span className="font-bold text-white">{opt.label}</span>
@@ -816,21 +745,54 @@ export default function WalletManagerModal({
                       );
                     })()}
 
-                    {/* Balance */}
-                    <input
-                      type="number"
-                      placeholder="Initial balance"
-                      value={balance}
-                      onChange={(e) => setBalance(e.target.value)}
-                      className="w-full bg-[#16171b] border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-[var(--color-primary)]"
-                    />
+                    {/* Balance with Custom Keypad Trigger */}
+                    <div className="p-3.5 bg-[#16171b] border border-white/10 rounded-xl">
+                      <p className="text-slate-400 text-[11px] font-medium mb-1">
+                        Initial balance
+                      </p>
+                      <div
+                        className={`py-1.5 flex items-center gap-2.5 cursor-text border-b-2 transition-colors duration-200 ${
+                          isKeypadOpen
+                            ? "border-[var(--color-primary-light)]"
+                            : "border-[var(--color-primary)]/40"
+                        }`}
+                        onClick={() => {
+                          setIsCreateTypeDropdownOpen(false);
+                          setIsCreateCurrencyDropdownOpen(false);
+                          setIsKeypadOpen(true);
+                        }}
+                      >
+                        <span className="px-2 py-0.5 rounded-lg bg-white/10 text-slate-300 text-[11px] font-bold flex-shrink-0">
+                          {getCurrencyDisplayCode(currency)}
+                        </span>
+                        <div className="flex-1 relative">
+                          <input
+                            type="text"
+                            inputMode="none"
+                            readOnly
+                            value={balance ? formatThousands(balance) : "0"}
+                            onClick={() => {
+                              setIsCreateTypeDropdownOpen(false);
+                              setIsCreateCurrencyDropdownOpen(false);
+                              setIsKeypadOpen(true);
+                            }}
+                            className="w-full bg-transparent text-xl font-extrabold text-[#29b6f6] placeholder-[#29b6f6]/40 outline-none tracking-tight cursor-text select-none"
+                          />
+                          {isKeypadOpen && (
+                            <span className="absolute right-0 top-1/2 -translate-y-1/2 w-0.5 h-6 bg-[#29b6f6] animate-pulse rounded-full" />
+                          )}
+                        </div>
+                      </div>
+                    </div>
 
                     <div className="flex gap-2 pt-1">
                       <button
+                        type="button"
                         onClick={() => {
                           setShowAddForm(false);
                           setIsCreateTypeDropdownOpen(false);
                           setIsCreateCurrencyDropdownOpen(false);
+                          setIsKeypadOpen(false);
                         }}
                         className="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 text-xs font-semibold transition-colors cursor-pointer"
                       >
@@ -928,7 +890,8 @@ export default function WalletManagerModal({
                     onClick={() => {
                       setActiveMenuWalletId(null);
                       setMenuPosition(null);
-                      setTransferOpen(true);
+                      onClose();
+                      router.push(`/transactions/transfer?fromWalletId=${targetWallet._id}`);
                     }}
                     className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-200 hover:bg-white/5 hover:text-white transition-colors text-left cursor-pointer"
                   >
@@ -1024,17 +987,6 @@ export default function WalletManagerModal({
           );
         })()}
 
-      {/* Transfer Modal */}
-      <TransferModal
-        isOpen={transferOpen}
-        onClose={() => setTransferOpen(false)}
-        wallets={syncedWallets}
-        onTransferred={() => {
-          setTransferOpen(false);
-          onWalletUpdated();
-        }}
-      />
-
       {/* Custom Confirm Delete Dialog */}
       <AnimatePresence>
         {confirm.open && (
@@ -1123,6 +1075,40 @@ export default function WalletManagerModal({
           </div>
         )}
       </AnimatePresence>
+
+      {/* Custom Keypad Drawer for Initial Balance */}
+      <CustomKeypadDrawer
+        isOpen={isKeypadOpen}
+        onClose={() => setIsKeypadOpen(false)}
+        title="Initial Balance"
+        currencyCode={getCurrencyDisplayCode(currency)}
+        displayValue={balance ? formatThousands(balance) : "0"}
+        valueColorClassName="text-[#29b6f6]"
+        value={balance}
+        onChange={(val) => setBalance(val)}
+        onSubmit={() => setIsKeypadOpen(false)}
+        quickOptions="none"
+        overlayZIndexClass="z-[85]"
+        panelZIndexClass="z-[90]"
+        overlayClassName="bg-black/50"
+        footer={
+          <div className="flex items-center gap-3 px-2 pt-3 pb-5 border-t border-white/8 mt-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (/[+\-×÷*/]/.test(balance)) {
+                  setBalance(safeEvaluateMath(balance));
+                }
+                setIsKeypadOpen(false);
+              }}
+              className="flex-1 py-3 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] text-center cursor-pointer"
+              style={{ boxShadow: "0 6px 16px var(--color-primary-glow)" }}
+            >
+              Done
+            </button>
+          </div>
+        }
+      />
     </>
   );
 }

@@ -45,17 +45,19 @@ import { useToast } from "@/components/ui/Toast";
 import { useWalletContext } from "@/hooks/useWalletContext";
 import CategoryPickerModal from "@/components/admin/CategoryPickerModal";
 import { useKeyboardOffset } from "@/hooks/useKeyboardOffset";
-import CustomKeypad, { safeEvaluateMath } from "@/components/admin/CustomKeypad";
+import CustomKeypad, { CustomKeypadDrawer, safeEvaluateMath } from "@/components/admin/CustomKeypad";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import { CalendarIcon, CustomDatePicker } from "@/components/ui/AppIcons";
 import WithPeopleModal from "@/components/admin/WithPeopleModal";
 import SelectEventModal, { EventOption } from "@/components/admin/SelectEventModal";
 import PageLoading from "@/components/ui/PageLoading";
 import ConvertDebtModal from "@/components/transactions/ConvertDebtModal";
+import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
 
 interface Wallet {
   _id: string;
   name: string;
+  type?: string;
   currency: string;
   icon?: string;
   isDefault?: boolean;
@@ -294,130 +296,12 @@ export default function TransactionDetailPage({
     return () => clearTimeout(timer);
   }, [isAmountModalOpen]);
 
-  // ── Keyboard listener for Amount Popup ─────────────────────────────────────
-  useEffect(() => {
-    if (!isAmountModalOpen) return;
-
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setIsAmountModalOpen(false);
-        return;
-      }
-      if (e.key === "Enter") {
-        e.preventDefault();
-        handleSaveAmount();
-        return;
-      }
-
-      // If user typing digits or operators without input focus (or input blurred)
-      if (document.activeElement !== amountInputRef.current) {
-        if (/^[0-9]$/.test(e.key)) {
-          e.preventDefault();
-          setTempAmount((prev) => (prev === "0" ? e.key : prev + e.key));
-        } else if (e.key === "." || e.key === ",") {
-          e.preventDefault();
-          setTempAmount((prev) => {
-            if (!prev) return "0.";
-            if (prev.includes(".")) return prev;
-            return prev + ".";
-          });
-        } else if (["+", "-", "*", "/"].includes(e.key)) {
-          e.preventDefault();
-          const op = e.key === "*" ? "×" : e.key === "/" ? "÷" : e.key;
-          setTempAmount((prev) => {
-            if (!prev) return prev;
-            const last = prev[prev.length - 1];
-            if (["+", "-", "×", "÷"].includes(last)) return prev.slice(0, -1) + op;
-            return prev + op;
-          });
-        } else if (e.key === "Backspace") {
-          e.preventDefault();
-          setTempAmount((prev) => prev.slice(0, -1) || "0");
-        } else if (e.key === "c" || e.key === "C" || e.key === "Delete") {
-          e.preventDefault();
-          setTempAmount("0");
-        }
-      }
-    };
-
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isAmountModalOpen]);
-
   const handleEditAmountEnter = () => {
     if (/[+×÷*/-]/.test(editRawAmount)) {
       setEditRawAmount(safeEvaluateMath(editRawAmount));
     }
     setEditIsKeypadOpen(false);
   };
-
-  // ── Keyboard listener for Full Edit Modal Keypad ───────────────────────────
-  useEffect(() => {
-    if (!editIsKeypadOpen) return;
-
-    const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
-        if ((e.target as HTMLElement).getAttribute("aria-label") !== "Transaction amount") {
-          return;
-        }
-      }
-
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setEditIsKeypadOpen(false);
-        return;
-      }
-      if (e.key === "Enter") {
-        e.preventDefault();
-        handleEditAmountEnter();
-        return;
-      }
-      if (/^[0-9]$/.test(e.key)) {
-        e.preventDefault();
-        setEditRawAmount((prev) => {
-          if (prev === "0") return e.key;
-          if (prev.length >= 15) return prev;
-          return prev + e.key;
-        });
-        return;
-      }
-      if (e.key === "." || e.key === ",") {
-        e.preventDefault();
-        setEditRawAmount((prev) => {
-          if (!prev) return "0.";
-          if (prev.includes(".")) return prev;
-          return prev + ".";
-        });
-        return;
-      }
-      if (["+", "-", "*", "/"].includes(e.key)) {
-        e.preventDefault();
-        const op = e.key === "*" ? "×" : e.key === "/" ? "÷" : e.key;
-        setEditRawAmount((prev) => {
-          if (!prev) return prev;
-          const last = prev[prev.length - 1];
-          if (["+", "-", "×", "÷"].includes(last)) return prev.slice(0, -1) + op;
-          return prev + op;
-        });
-        return;
-      }
-      if (e.key === "Backspace") {
-        e.preventDefault();
-        setEditRawAmount((prev) => prev.slice(0, -1));
-        return;
-      }
-      if (e.key === "c" || e.key === "C" || e.key === "Delete") {
-        e.preventDefault();
-        setEditRawAmount("");
-        return;
-      }
-    };
-
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [editIsKeypadOpen]);
 
   // Close wallet dropdown on outside click
   useEffect(() => {
@@ -456,77 +340,6 @@ export default function TransactionDetailPage({
       document.removeEventListener("touchstart", handler);
     };
   }, [isPayWalletDropdownOpen]);
-
-  // Keyboard listener while pay keypad is open
-  useEffect(() => {
-    if (!isPayKeypadOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setIsPayKeypadOpen(false);
-        return;
-      }
-      if (e.key === "Enter") {
-        e.preventDefault();
-        if (/[+\-×÷*/]/.test(payAmount)) {
-          setPayAmount(safeEvaluateMath(payAmount));
-        } else {
-          handleSavePayment();
-        }
-        return;
-      }
-      if (/^[0-9]$/.test(e.key)) {
-        e.preventDefault();
-        setPayAmount((prev) => {
-          const clean = prev.replace(/,/g, "");
-          if (clean === "0") return e.key;
-          if (clean.length >= 15) return prev;
-          return clean + e.key;
-        });
-        return;
-      }
-      if (e.key === "." || e.key === ",") {
-        e.preventDefault();
-        setPayAmount((prev) => {
-          const clean = prev.replace(/,/g, "");
-          if (!clean) return "0.";
-          if (clean.includes(".")) return prev;
-          return clean + ".";
-        });
-        return;
-      }
-      if (["+", "-", "*", "/"].includes(e.key)) {
-        e.preventDefault();
-        const op = e.key === "*" ? "×" : e.key === "/" ? "÷" : e.key;
-        setPayAmount((prev) => {
-          const clean = prev.replace(/,/g, "");
-          if (!clean) return prev;
-          const last = clean[clean.length - 1];
-          if (["+", "-", "×", "÷"].includes(last)) return clean.slice(0, -1) + op;
-          return clean + op;
-        });
-        return;
-      }
-      if (e.key === "Backspace") {
-        e.preventDefault();
-        setPayAmount((prev) => {
-          const clean = prev.replace(/,/g, "");
-          return clean.slice(0, -1) || "0";
-        });
-        return;
-      }
-      if (e.key === "c" || e.key === "C" || e.key === "Delete") {
-        e.preventDefault();
-        setPayAmount("");
-        return;
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPayKeypadOpen, payAmount]);
 
   // Open Debt / Loan Payment Modal
   const openPaymentModal = () => {
@@ -1210,15 +1023,19 @@ export default function TransactionDetailPage({
                     hasWalletIssue ? "cursor-pointer group hover:opacity-90" : "select-none cursor-default"
                   }`}
                 >
-                  <div
-                    className={`w-7 h-7 rounded-md ${
-                      hasWalletIssue
-                        ? "bg-amber-500/20 text-amber-400 border border-amber-500/30"
-                        : "bg-[#e65100]/20 text-[#ff9800]"
-                    } flex items-center justify-center`}
-                  >
-                    <WalletIcon className="w-4 h-4" />
-                  </div>
+                  {hasWalletIssue || !transaction.walletId ? (
+                    <div
+                      className={`w-7 h-7 rounded-md ${
+                        hasWalletIssue
+                          ? "bg-amber-500/20 text-amber-400 border border-amber-500/30"
+                          : "bg-[#e65100]/20 text-[#ff9800]"
+                      } flex items-center justify-center`}
+                    >
+                      <WalletIcon className="w-4 h-4" />
+                    </div>
+                  ) : (
+                    <WalletTypeIcon type={(transaction.walletId as { type?: string }).type} size="sm" />
+                  )}
                   <div className="flex items-center gap-2">
                     <span className="text-slate-200 text-sm font-normal">
                       {transaction.walletId?.name || "No wallet assigned"}
@@ -1523,15 +1340,6 @@ export default function TransactionDetailPage({
                       inputMode="none"
                       readOnly
                       value={tempAmount}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          handleSaveAmount();
-                        } else if (e.key === "Escape") {
-                          e.preventDefault();
-                          setIsAmountModalOpen(false);
-                        }
-                      }}
                       className={`w-full bg-transparent text-4xl font-extrabold outline-none tracking-tight ${
                         isIncome
                           ? "text-sky-400"
@@ -1550,7 +1358,9 @@ export default function TransactionDetailPage({
                   value={tempAmount}
                   onChange={(val) => setTempAmount(val)}
                   onSubmit={handleSaveAmount}
-                  showQuickChips={false}
+                  onClose={() => setIsAmountModalOpen(false)}
+                  quickOptions="none"
+                  clearValue="0"
                 />
               </div>
             </motion.div>
@@ -1586,9 +1396,7 @@ export default function TransactionDetailPage({
                   {/* Row 1: Wallet Selector */}
                   <div className="flex items-center justify-between py-2 border-b border-white/6">
                     <div className="flex items-center gap-4">
-                      <div className="w-8 h-8 flex items-center justify-center text-slate-300">
-                        <WalletIcon className="w-5 h-5" />
-                      </div>
+                      <WalletTypeIcon type={wallets.find((w) => w._id === editWalletId)?.type} size="sm" />
                       <span className="text-white text-base font-normal">
                         {wallets.find((w) => w._id === editWalletId)?.name || "Cash"}
                       </span>
@@ -2029,63 +1837,41 @@ export default function TransactionDetailPage({
               )}
 
               {/* Floating Custom Keypad for Edit Modal */}
-              <AnimatePresence>
-                {editIsKeypadOpen && (
-                  <>
-                    <motion.div
-                      key="edit-keypad-overlay"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: 0.15 }}
-                      onClick={() => setEditIsKeypadOpen(false)}
-                      className="fixed inset-0 z-[95] bg-black/40"
-                    />
-                    <motion.div
-                      key="edit-keypad-panel"
-                      initial={{ y: "100%" }}
-                      animate={{ y: 0 }}
-                      exit={{ y: "100%" }}
-                      transition={{ type: "spring", damping: 30, stiffness: 350 }}
-                      className="fixed bottom-0 left-0 right-0 z-[96] w-full max-w-lg mx-auto bg-[#18191f] border-t border-white/10 rounded-t-3xl shadow-2xl px-4 pt-3"
+              <CustomKeypadDrawer
+                isOpen={editIsKeypadOpen}
+                onClose={() => setEditIsKeypadOpen(false)}
+                title="Amount"
+                currencyCode={getCurrencyDisplayCode(editCurrency)}
+                displayValue={formatEditDisplayAmount(editRawAmount)}
+                valueColorClassName="text-[#ff5252]"
+                value={editRawAmount}
+                onChange={(val) => setEditRawAmount(val)}
+                onSubmit={handleEditAmountEnter}
+                submitOnMathEvaluate={true}
+                quickOptions="amounts"
+                overlayZIndexClass="z-[95]"
+                panelZIndexClass="z-[96]"
+                panelClassName="pb-0"
+                footer={
+                  <div className="flex items-center gap-3 px-2 pt-3 pb-5 border-t border-white/8 mt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (/[+×÷*/-]/.test(editRawAmount)) {
+                          setEditRawAmount(safeEvaluateMath(editRawAmount));
+                        }
+                        setEditIsKeypadOpen(false);
+                        handleSaveFullEdit();
+                      }}
+                      disabled={savingEdit}
+                      className="flex-1 py-3.5 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white font-bold text-sm transition-all shadow-md active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+                      style={{ boxShadow: "0 4px 14px var(--color-primary-glow)" }}
                     >
-                      <div className="flex justify-center mb-3">
-                        <div className="w-10 h-1 rounded-full bg-white/20" />
-                      </div>
-                      <div className="flex items-center justify-between px-2 pb-3 border-b border-white/6 mb-2">
-                        <span className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Amount</span>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-slate-400 bg-white/6 px-2 py-0.5 rounded-lg">{getCurrencyDisplayCode(editCurrency)}</span>
-                          <span className="text-2xl font-extrabold text-[#ff5252] tracking-tight">{formatEditDisplayAmount(editRawAmount)}</span>
-                        </div>
-                      </div>
-                      <CustomKeypad
-                        value={editRawAmount}
-                        onChange={(val) => setEditRawAmount(val)}
-                        onSubmit={handleEditAmountEnter}
-                        showQuickChips={true}
-                      />
-                      <div className="flex items-center gap-3 px-2 pt-3 pb-5 border-t border-white/8 mt-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (/[+×÷*/-]/.test(editRawAmount)) {
-                              setEditRawAmount(safeEvaluateMath(editRawAmount));
-                            }
-                            setEditIsKeypadOpen(false);
-                            handleSaveFullEdit();
-                          }}
-                          disabled={savingEdit}
-                          className="flex-1 py-3.5 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white font-bold text-sm transition-all shadow-md active:scale-[0.99] disabled:opacity-50 cursor-pointer"
-                          style={{ boxShadow: "0 4px 14px var(--color-primary-glow)" }}
-                        >
-                          {savingEdit ? "Saving…" : "Save"}
-                        </button>
-                      </div>
-                    </motion.div>
-                  </>
-                )}
-              </AnimatePresence>
+                      {savingEdit ? "Saving…" : "Save"}
+                    </button>
+                  </div>
+                }
+              />
             </motion.div>
           </div>
         )}
@@ -2385,9 +2171,7 @@ export default function TransactionDetailPage({
                         return (
                           <div className="bg-[#161720] border border-white/8 rounded-2xl p-3.5 flex items-center justify-between">
                             <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-9 h-9 rounded-xl bg-orange-500/15 border border-orange-500/20 text-orange-400 flex items-center justify-center flex-shrink-0">
-                                <WalletIcon className="w-4 h-4" />
-                              </div>
+                              <WalletTypeIcon type={curWallet?.type} size="md" />
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5">
                                   {meta && (
@@ -2635,75 +2419,42 @@ export default function TransactionDetailPage({
               </div>
 
               {/* Floating Pay Keypad — slides up from bottom when amount tapped */}
-              <AnimatePresence>
-                {isPayKeypadOpen && (
-                  <>
-                    <motion.div
-                      key="pay-keypad-overlay"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: 0.15 }}
-                      onClick={() => setIsPayKeypadOpen(false)}
-                      className="fixed inset-0 z-[95] bg-black/40"
-                    />
-                    <motion.div
-                      key="pay-keypad-panel"
-                      initial={{ y: "100%" }}
-                      animate={{ y: 0 }}
-                      exit={{ y: "100%" }}
-                      transition={{ type: "spring", damping: 30, stiffness: 350 }}
-                      className="fixed bottom-0 left-0 right-0 z-[100] w-full max-w-lg mx-auto bg-[#18191f] border-t border-white/10 rounded-t-3xl shadow-2xl px-4 pt-3 pb-safe"
+              <CustomKeypadDrawer
+                isOpen={isPayKeypadOpen}
+                onClose={() => setIsPayKeypadOpen(false)}
+                title="Amount"
+                currencyCode={getCurrencyDisplayCode(transaction.currency)}
+                displayValue={formatPayDisplayAmount(payAmount) || "0"}
+                value={payAmount.replace(/,/g, "")}
+                onChange={(val) => setPayAmount(val)}
+                onSubmit={() => {
+                  setIsPayKeypadOpen(false);
+                  handleSavePayment();
+                }}
+                quickOptions="none"
+                overlayZIndexClass="z-[95]"
+                panelZIndexClass="z-[100]"
+                footer={
+                  <div className="flex items-center gap-3 px-2 pt-3 pb-5 border-t border-white/8 mt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (/[+\-×÷*/]/.test(payAmount)) {
+                          setPayAmount(safeEvaluateMath(payAmount.replace(/,/g, "")));
+                        } else {
+                          setIsPayKeypadOpen(false);
+                          handleSavePayment();
+                        }
+                      }}
+                      disabled={submittingPayment}
+                      className="flex-1 py-3.5 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] disabled:opacity-50 text-center cursor-pointer"
+                      style={{ boxShadow: "0 6px 16px var(--color-primary-glow)" }}
                     >
-                      <div className="flex justify-center mb-3">
-                        <div className="w-10 h-1 rounded-full bg-white/20" />
-                      </div>
-                      <div className="flex items-center justify-between px-2 pb-3 border-b border-white/6 mb-2">
-                        <span className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Amount</span>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-slate-400 bg-white/6 px-2 py-0.5 rounded-lg">
-                            {getCurrencyDisplayCode(transaction.currency)}
-                          </span>
-                          <span className="text-2xl font-extrabold text-[var(--color-primary-light)] tracking-tight">
-                            {formatPayDisplayAmount(payAmount) || "0"}
-                          </span>
-                        </div>
-                      </div>
-                      <CustomKeypad
-                        value={payAmount.replace(/,/g, "")}
-                        onChange={(val) => setPayAmount(val)}
-                        onSubmit={() => {
-                          if (/[+\-×÷*/]/.test(payAmount)) {
-                            setPayAmount(safeEvaluateMath(payAmount.replace(/,/g, "")));
-                          } else {
-                            setIsPayKeypadOpen(false);
-                            handleSavePayment();
-                          }
-                        }}
-                        showQuickChips={false}
-                      />
-                      <div className="flex items-center gap-3 px-2 pt-3 pb-5 border-t border-white/8 mt-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (/[+\-×÷*/]/.test(payAmount)) {
-                              setPayAmount(safeEvaluateMath(payAmount.replace(/,/g, "")));
-                            } else {
-                              setIsPayKeypadOpen(false);
-                              handleSavePayment();
-                            }
-                          }}
-                          disabled={submittingPayment}
-                          className="flex-1 py-3.5 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] disabled:opacity-50 text-center cursor-pointer"
-                          style={{ boxShadow: "0 6px 16px var(--color-primary-glow)" }}
-                        >
-                          {submittingPayment ? "Recording…" : `Confirm ${isLoan ? "Return" : "Payment"}`}
-                        </button>
-                      </div>
-                    </motion.div>
-                  </>
-                )}
-              </AnimatePresence>
+                      {submittingPayment ? "Recording…" : `Confirm ${isLoan ? "Return" : "Payment"}`}
+                    </button>
+                  </div>
+                }
+              />
             </motion.div>
           </div>
         )}

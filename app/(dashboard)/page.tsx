@@ -24,12 +24,18 @@ export default async function AdminHomePage() {
 
   await connectDB();
 
-  const user = (await User.findOne({ email: session.user.email }).lean()) as {
+  const user = (await User.findOne({ email: session.user.email })
+    .select("_id name email image profileColor baseCurrency hasCompletedOnboarding defaultWalletId walletOrder")
+    .lean()) as {
     _id: { toString(): string };
     name: string;
     email: string;
+    image?: string;
+    profileColor?: string;
     baseCurrency: string;
     hasCompletedOnboarding?: boolean;
+    defaultWalletId?: mongoose.Types.ObjectId;
+    walletOrder?: Array<mongoose.Types.ObjectId | string>;
   } | null;
 
   if (!user) {
@@ -57,12 +63,46 @@ export default async function AdminHomePage() {
   const startOfPrevMonth = new Date(prevMonthDate.getFullYear(), prevMonthDate.getMonth(), 1);
   const endOfPrevMonth = new Date(prevMonthDate.getFullYear(), prevMonthDate.getMonth() + 1, 1);
 
-  // Fetch exchange rates and running budgets in parallel (saves one round-trip)
-  const [rates, budgets] = await Promise.all([
+  const txSelect = "type title amount currency convertedAmountIDR category subCategory date walletId";
+
+  // Run all independent queries in parallel to eliminate waterfalls
+  const [
+    rates,
+    budgets,
+    wallets,
+    recentTransactions,
+    currentMonthTransactions,
+    previousMonthTransactions,
+  ] = await Promise.all([
     getExchangeRates("USD"),
     Budget.find(getRunningBudgetsQuery(userObjectId, now))
       .populate({ path: "walletId", select: "name icon currency", strictPopulate: false })
       .sort({ order: 1, createdAt: -1 })
+      .lean(),
+    Wallet.find({
+      $or: [
+        { userId: userObjectId },
+        { sharedWith: { $elemMatch: { email: user.email.toLowerCase(), status: "ACCEPTED" } } },
+      ],
+    })
+      .sort({ isDefault: -1, createdAt: 1 })
+      .lean(),
+    Transaction.find({ userId: userObjectId })
+      .select(txSelect)
+      .sort({ date: -1 })
+      .limit(30)
+      .lean(),
+    Transaction.find({
+      userId: userObjectId,
+      date: { $gte: startOfThisMonth, $lt: startOfNextMonth },
+    })
+      .select(txSelect)
+      .lean(),
+    Transaction.find({
+      userId: userObjectId,
+      date: { $gte: startOfPrevMonth, $lt: endOfPrevMonth },
+    })
+      .select(txSelect)
       .lean(),
   ]);
 
@@ -76,64 +116,67 @@ export default async function AdminHomePage() {
       budgetWindowEnd = new Date(b.endDate);
     }
   }
+  const needsExtraBudgetWindow =
+    budgetWindowStart < startOfThisMonth || budgetWindowEnd > startOfNextMonth;
   budgetWindowStart = new Date(budgetWindowStart.getTime() - 2 * 24 * 60 * 60 * 1000);
   budgetWindowEnd = new Date(budgetWindowEnd.getTime() + 2 * 24 * 60 * 60 * 1000);
 
-  const [
-    wallets,
-    recentTransactions,
-    currentMonthTransactions,
-    previousMonthTransactions,
-    budgetExpenses,
-  ] = await Promise.all([
-    Wallet.find({
-      $or: [
-        { userId: userObjectId },
-        { sharedWith: { $elemMatch: { email: user.email.toLowerCase(), status: "ACCEPTED" } } },
-      ],
-    }).sort({ isDefault: -1, createdAt: 1 }).lean(),
-    Transaction.find({ userId: userObjectId })
-      .sort({ date: -1 })
-      .limit(30)
-      .lean(),
-    Transaction.find({
-      userId: userObjectId,
-      date: { $gte: startOfThisMonth, $lt: startOfNextMonth },
-    }).lean(),
-    Transaction.find({
-      userId: userObjectId,
-      date: { $gte: startOfPrevMonth, $lt: endOfPrevMonth },
-    }).lean(),
-    Transaction.find({
-      userId: userObjectId,
-      type: "EXPENSE",
-      date: { $gte: budgetWindowStart, $lte: budgetWindowEnd },
-    }).lean(),
-  ]);
-
-  // Attach owner info (email + name) to each wallet
-  const ownerIds = [...new Set(wallets.map((w) => String(w.userId)))];
-  const owners = (await User.find({ _id: { $in: ownerIds } })
-    .select("_id email name image profileColor")
-    .lean()) as Array<{ _id: unknown; email: string; name: string }>;
-  const ownerMap = new Map((owners as Array<{ _id: unknown; email: string; name: string; image?: string; profileColor?: string }>).map((o) => [String(o._id), { email: o.email, name: o.name, image: o.image || "", profileColor: o.profileColor || "" }]));
-
-  // Also collect all member emails to populate member names
+  // Collect owner IDs & member emails for secondary lookups
+  const otherOwnerIds = [
+    ...new Set(wallets.map((w) => String(w.userId)).filter((id) => id !== userId)),
+  ];
   const allMemberEmails = [
     ...new Set(wallets.flatMap((w) => (w.sharedWith || []).map((m) => m.email.toLowerCase()))),
   ];
-  const memberUsers = (await User.find({ email: { $in: allMemberEmails } })
-    .select("email name image profileColor")
-    .lean()) as Array<{ email: string; name: string }>;
-  const memberNameMap = new Map(memberUsers.map((u) => [u.email.toLowerCase(), u.name]));
-  const memberUserMap = new Map((memberUsers as Array<{ email: string; name: string; image?: string; profileColor?: string }>).map((u) => [u.email.toLowerCase(), u]));
 
-  // Resolve per-user defaultWalletId and custom walletOrder
-  const userDoc = (await User.findById(userId).select("defaultWalletId walletOrder").lean()) as {
-    defaultWalletId?: mongoose.Types.ObjectId;
-    walletOrder?: Array<mongoose.Types.ObjectId | string>;
-  } | null;
-  const userDefaultWalletIdStr = userDoc?.defaultWalletId ? String(userDoc.defaultWalletId) : null;
+  // Run secondary lookups + optional wider budget expenses in parallel
+  const [budgetExpenses, otherOwners, memberUsers] = await Promise.all([
+    needsExtraBudgetWindow
+      ? Transaction.find({
+          userId: userObjectId,
+          type: "EXPENSE",
+          date: { $gte: budgetWindowStart, $lte: budgetWindowEnd },
+        })
+          .select(txSelect)
+          .lean()
+      : Promise.resolve(currentMonthTransactions.filter((tx) => tx.type === "EXPENSE")),
+    otherOwnerIds.length > 0
+      ? (User.find({ _id: { $in: otherOwnerIds } })
+          .select("_id email name image profileColor")
+          .lean() as Promise<Array<{ _id: unknown; email: string; name: string; image?: string; profileColor?: string }>>)
+      : Promise.resolve([]),
+    allMemberEmails.length > 0
+      ? (User.find({ email: { $in: allMemberEmails } })
+          .select("email name image profileColor")
+          .lean() as Promise<Array<{ email: string; name: string; image?: string; profileColor?: string }>>)
+      : Promise.resolve([]),
+  ]);
+
+  const ownerMap = new Map<string, { email: string; name: string; image: string; profileColor: string }>([
+    [
+      userId,
+      {
+        email: user.email,
+        name: user.name,
+        image: user.image || "",
+        profileColor: user.profileColor || "",
+      },
+    ],
+    ...otherOwners.map((o) => [
+      String(o._id),
+      {
+        email: o.email,
+        name: o.name,
+        image: o.image || "",
+        profileColor: o.profileColor || "",
+      },
+    ] as const),
+  ]);
+
+  const memberNameMap = new Map(memberUsers.map((u) => [u.email.toLowerCase(), u.name]));
+  const memberUserMap = new Map(memberUsers.map((u) => [u.email.toLowerCase(), u]));
+
+  const userDefaultWalletIdStr = user.defaultWalletId ? String(user.defaultWalletId) : null;
 
   // Resolve per-user wallet preferences and collect excluded wallet IDs
   const resolvedWallets = wallets.map((w) => {
@@ -174,9 +217,9 @@ export default async function AdminHomePage() {
   });
 
   // Apply custom wallet ordering if set by user
-  if (userDoc?.walletOrder && userDoc.walletOrder.length > 0) {
+  if (user.walletOrder && user.walletOrder.length > 0) {
     const orderMap = new Map(
-      userDoc.walletOrder.map((id, index) => [String(id), index])
+      user.walletOrder.map((id, index) => [String(id), index])
     );
     resolvedWallets.sort((a, b) => {
       const aId = String((a as { _id: unknown })._id);

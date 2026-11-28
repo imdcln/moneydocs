@@ -25,12 +25,14 @@ import {
   CURRENCY_INFO,
   SupportedCurrency,
 } from "@/lib/currency";
-import { WalletGraphic } from "@/components/ui/AppIcons";
+import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
+import WalletTypePickerModal from "@/components/admin/WalletTypePickerModal";
+import { getWalletTypeConfig } from "@/lib/walletTypes";
 import { useToast } from "@/components/ui/Toast";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import { CATEGORIES_TREE } from "@/lib/categories";
 import { getUserWalletPermissions } from "@/lib/walletPermissions";
-import CustomKeypad, { safeEvaluateMath } from "@/components/admin/CustomKeypad";
+import { CustomKeypadDrawer, safeEvaluateMath } from "@/components/admin/CustomKeypad";
 import WalletCategorySelectionModal from "@/components/admin/WalletCategorySelectionModal";
 import PageLoading from "@/components/ui/PageLoading";
 import MemberPermissionModal, { SharedMemberData } from "@/components/admin/MemberPermissionModal";
@@ -82,12 +84,14 @@ export default function EditWalletPage({
 
   // Form states
   const [name, setName] = useState("");
+  const [type, setType] = useState("CASH");
   const [currency, setCurrency] = useState("IDR");
   const [balance, setBalance] = useState("0");
   const [enableNotification, setEnableNotification] = useState(true);
   const [excludeFromTotal, setExcludeFromTotal] = useState(false);
   const [disabledCategories, setDisabledCategories] = useState<string[]>([]);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [isTypePickerOpen, setIsTypePickerOpen] = useState(false);
   const [isCurrencyDropdownOpen, setIsCurrencyDropdownOpen] = useState(false);
   const [isKeypadOpen, setIsKeypadOpen] = useState(false);
   const currencyDropdownRef = useRef<HTMLDivElement>(null);
@@ -103,64 +107,6 @@ export default function EditWalletPage({
   const [deleteWalletConfirmOpen, setDeleteWalletConfirmOpen] = useState(false);
   const [deletingWallet, setDeletingWallet] = useState(false);
   const [editingMember, setEditingMember] = useState<SharedMemberData | null>(null);
-
-  const balanceRef = useRef(balance);
-  useEffect(() => {
-    balanceRef.current = balance;
-  }, [balance]);
-
-  // Physical keyboard listener while keypad is open
-  useEffect(() => {
-    if (!isKeypadOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setIsKeypadOpen(false);
-        return;
-      }
-      if (e.key === "Enter") {
-        e.preventDefault();
-        if (/[+\-×÷*/]/.test(balanceRef.current)) {
-          setBalance(safeEvaluateMath(balanceRef.current));
-        } else {
-          setIsKeypadOpen(false);
-        }
-        return;
-      }
-      if (/^[0-9]$/.test(e.key)) {
-        e.preventDefault();
-        setBalance((prev) => (prev === "0" ? e.key : prev + e.key));
-      } else if (e.key === "." || e.key === ",") {
-        e.preventDefault();
-        setBalance((prev) => {
-          if (!prev) return "0.";
-          if (prev.includes(".")) return prev;
-          return prev + ".";
-        });
-      } else if (["+", "-", "*", "/"].includes(e.key)) {
-        e.preventDefault();
-        const op = e.key === "*" ? "×" : e.key === "/" ? "÷" : e.key;
-        setBalance((prev) => {
-          if (!prev) return prev;
-          const last = prev[prev.length - 1];
-          if (["+", "-", "×", "÷"].includes(last)) return prev.slice(0, -1) + op;
-          return prev + op;
-        });
-      } else if (e.key === "Backspace") {
-        e.preventDefault();
-        setBalance((prev) => prev.slice(0, -1) || "0");
-      } else if (e.key === "c" || e.key === "C" || e.key === "Delete") {
-        e.preventDefault();
-        setBalance("0");
-      }
-    };
-
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isKeypadOpen]);
 
   // Close currency dropdown on outside click
   useEffect(() => {
@@ -198,6 +144,7 @@ export default function EditWalletPage({
         }
 
         setName(w.name || "");
+        setType(w.type || "CASH");
         setCurrency(w.currency || "IDR");
         setBalance(String(w.balance ?? 0));
         setEnableNotification(w.enableNotification ?? true);
@@ -348,6 +295,7 @@ export default function EditWalletPage({
       };
       if (canEditWallet) {
         payload.name = name.trim();
+        payload.type = type;
         payload.currency = currency;
         payload.disabledCategories = disabledCategories;
       }
@@ -419,7 +367,7 @@ export default function EditWalletPage({
   };
 
   return (
-    <div className={`min-h-screen bg-[#111216] text-white flex flex-col ${isCategoryModalOpen ? "overflow-hidden" : "overflow-y-auto"}`}>
+    <div className={`min-h-screen bg-[#111216] text-white flex flex-col ${isCategoryModalOpen || isTypePickerOpen ? "overflow-hidden" : "overflow-y-auto"}`}>
       <div className="max-w-lg mx-auto w-full min-h-screen flex flex-col p-4 pb-28">
         <div>
           {/* Top Bar matching Edit Wallet design */}
@@ -443,10 +391,24 @@ export default function EditWalletPage({
 
           {/* Wallet Name & Icon */}
           <div className="p-4 bg-[#181920] border border-white/6 rounded-2xl flex items-center gap-4 mb-3">
-            <div className="w-12 h-12 rounded-2xl bg-amber-600/20 flex items-center justify-center text-2xl flex-shrink-0">
-              <WalletGraphic size={44} />
-            </div>
-            <div className="flex-1">
+            <button
+              type="button"
+              disabled={!canEditWallet}
+              onClick={() => canEditWallet && setIsTypePickerOpen(true)}
+              className={`relative flex-shrink-0 rounded-2xl transition-transform ${
+                canEditWallet ? "cursor-pointer hover:scale-105 active:scale-95" : "cursor-default"
+              }`}
+              title={canEditWallet ? "Change wallet type" : undefined}
+              aria-label={canEditWallet ? "Change wallet type" : "Wallet type"}
+            >
+              <WalletTypeIcon type={type} size="xl" className="!w-12 !h-12" />
+              {canEditWallet && (
+                <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#242630] border border-white/15 flex items-center justify-center text-slate-300 shadow-md">
+                  <SquarePen className="w-2.5 h-2.5" />
+                </span>
+              )}
+            </button>
+            <div className="flex-1 min-w-0">
               <input
                 type="text"
                 value={name}
@@ -455,6 +417,14 @@ export default function EditWalletPage({
                 disabled={!canEditWallet}
                 className="w-full bg-transparent text-xl font-bold text-white outline-none placeholder-slate-500"
               />
+              <button
+                type="button"
+                disabled={!canEditWallet}
+                onClick={() => canEditWallet && setIsTypePickerOpen(true)}
+                className={`text-xs text-slate-400 mt-0.5 ${canEditWallet ? "hover:text-slate-200 cursor-pointer" : "cursor-default"}`}
+              >
+                {getWalletTypeConfig(type).label}
+              </button>
             </div>
           </div>
 
@@ -864,71 +834,39 @@ export default function EditWalletPage({
       </div>
 
       {/* Floating Custom Keypad popup */}
-      <AnimatePresence>
-        {isKeypadOpen && (
-          <>
-            <motion.div
-              key="edit-wallet-keypad-overlay"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.15 }}
-              onClick={() => setIsKeypadOpen(false)}
-              className="fixed inset-0 z-[85] bg-black/50"
-            />
-            <motion.div
-              key="edit-wallet-keypad-panel"
-              initial={{ y: "100%" }}
-              animate={{ y: 0 }}
-              exit={{ y: "100%" }}
-              transition={{ type: "spring", damping: 30, stiffness: 350 }}
-              className="fixed bottom-0 left-0 right-0 z-[90] w-full max-w-lg mx-auto bg-[#18191f] border-t border-white/10 rounded-t-3xl shadow-2xl px-4 pt-3 pb-safe"
+      <CustomKeypadDrawer
+        isOpen={isKeypadOpen}
+        onClose={() => setIsKeypadOpen(false)}
+        title="Balance"
+        currencyCode={currInfo.displayCode}
+        displayValue={formatThousands(balance) || "0"}
+        valueColorClassName="text-[#29b6f6]"
+        value={balance}
+        onChange={(val) => setBalance(val)}
+        onSubmit={() => setIsKeypadOpen(false)}
+        quickOptions="none"
+        clearValue="0"
+        overlayZIndexClass="z-[85]"
+        panelZIndexClass="z-[90]"
+        overlayClassName="bg-black/50"
+        footer={
+          <div className="flex items-center gap-3 px-2 pt-3 pb-5 border-t border-white/8 mt-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (/[+\-×÷*/]/.test(balance)) {
+                  setBalance(safeEvaluateMath(balance));
+                }
+                setIsKeypadOpen(false);
+              }}
+              className="flex-1 py-3 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] text-center cursor-pointer"
+              style={{ boxShadow: "0 6px 16px var(--color-primary-glow)" }}
             >
-              <div className="flex justify-center mb-3">
-                <div className="w-10 h-1 rounded-full bg-white/20" />
-              </div>
-              <div className="flex items-center justify-between px-2 pb-3 border-b border-white/6 mb-2">
-                <span className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Balance</span>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-400 bg-white/6 px-2 py-0.5 rounded-lg">
-                    {currInfo.displayCode}
-                  </span>
-                  <span className="text-2xl font-extrabold text-[#29b6f6] tracking-tight">
-                    {formatThousands(balance) || "0"}
-                  </span>
-                </div>
-              </div>
-              <CustomKeypad
-                value={balance}
-                onChange={(val) => setBalance(val)}
-                onSubmit={() => {
-                  if (/[+\-×÷*/]/.test(balance)) {
-                    setBalance(safeEvaluateMath(balance));
-                  } else {
-                    setIsKeypadOpen(false);
-                  }
-                }}
-                showQuickChips={false}
-              />
-              <div className="flex items-center gap-3 px-2 pt-3 pb-5 border-t border-white/8 mt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (/[+\-×÷*/]/.test(balance)) {
-                      setBalance(safeEvaluateMath(balance));
-                    }
-                    setIsKeypadOpen(false);
-                  }}
-                  className="flex-1 py-3 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] text-center cursor-pointer"
-                  style={{ boxShadow: "0 6px 16px var(--color-primary-glow)" }}
-                >
-                  Done
-                </button>
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+              Done
+            </button>
+          </div>
+        }
+      />
 
       {/* Nested Category Selector Modal */}
       <WalletCategorySelectionModal
@@ -1081,6 +1019,14 @@ export default function EditWalletPage({
           </div>
         )}
       </AnimatePresence>
+
+      {/* Wallet Type Picker Modal */}
+      <WalletTypePickerModal
+        isOpen={isTypePickerOpen}
+        onClose={() => setIsTypePickerOpen(false)}
+        selectedType={type}
+        onSelect={(newType) => setType(newType)}
+      />
 
       {/* Member Permission Modal */}
       <MemberPermissionModal

@@ -15,6 +15,7 @@ import {
   DEFAULT_OWNER_PERMISSIONS,
   DEFAULT_VIEWER_PERMISSIONS,
 } from "@/lib/walletPermissions";
+import { getCache, setCache, CACHE_KEYS, CACHE_TTL } from "@/lib/clientCache";
 
 export interface WalletMemberSummary {
   email: string;
@@ -72,7 +73,10 @@ const WalletContext = createContext<WalletContextType | null>(null);
 const STORAGE_KEY = "selected_wallet_id";
 
 export function WalletProvider({ children }: { children: ReactNode }) {
-  const [wallets, setWalletsState] = useState<WalletSummary[]>([]);
+  const [wallets, setWalletsState] = useState<WalletSummary[]>(() => {
+    const cached = getCache<WalletSummary[]>(CACHE_KEYS.WALLETS);
+    return Array.isArray(cached) ? cached : [];
+  });
   const [currentUser, setCurrentUser] = useState<CurrentUserSummary | null>(null);
 
   // "ALL" = global/aggregated view; any wallet._id = that specific wallet is active.
@@ -102,6 +106,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       .then((d) => {
         const list: WalletSummary[] = d.wallets ?? [];
         setWalletsState(list);
+        setCache(CACHE_KEYS.WALLETS, list, CACHE_TTL.WALLETS);
         if (d.currentUser) {
           setCurrentUser(d.currentUser);
         }

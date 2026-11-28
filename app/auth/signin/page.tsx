@@ -173,6 +173,9 @@ function AuthForm() {
 
   // Catch OAuth callback errors in URL
   useEffect(() => {
+    // Ensure persistent client device ID and cookie exist as early as possible
+    getClientDeviceId();
+
     const collisionParam = searchParams.get("collision");
     const emailParam = searchParams.get("email");
     const tokenParam = searchParams.get("token");
@@ -189,8 +192,6 @@ function AuthForm() {
     if (disconnectedParam) {
       setError("This device was disconnected from another session. Please sign in again.");
       try {
-        localStorage.removeItem("dclne_device_id");
-        document.cookie = "dclne_device_id=; path=/; max-age=0; SameSite=Lax";
         document.cookie = "authjs.session-token=; path=/; max-age=0; SameSite=Lax";
         document.cookie = "next-auth.session-token=; path=/; max-age=0; SameSite=Lax";
       } catch {}
@@ -348,6 +349,9 @@ function AuthForm() {
     setError(null);
     setGoogleLoading(true);
     try {
+      // Ensure persistent client device ID and cookie are set before OAuth redirect
+      getClientDeviceId();
+
       const res = await fetch("/api/auth/status").catch(() => null);
       const data = res ? await res.json().catch(() => ({})) : {};
 
@@ -387,11 +391,15 @@ function AuthForm() {
 
     try {
       if (mode === "register") {
+        const clientDeviceId = getClientDeviceId();
         // 1. Call Register API
         const res = await fetch("/api/auth/register", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, email, password }),
+          headers: {
+            "Content-Type": "application/json",
+            ...(clientDeviceId ? { "x-device-id": clientDeviceId } : {}),
+          },
+          body: JSON.stringify({ name, email, password, deviceId: clientDeviceId }),
         });
 
         const data = await res.json().catch(() => ({}));
@@ -762,7 +770,7 @@ function AuthForm() {
                   }}
                 >
                   <Image
-                    src="/assets/favicon.png"
+                    src="/assets/icons/favicon.svg"
                     alt="Money Docs Logo"
                     width={52}
                     height={52}

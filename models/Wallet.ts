@@ -72,6 +72,8 @@ const WalletSchema = new Schema<IWallet>(
   { timestamps: true }
 );
 
+WalletSchema.index({ "sharedWith.email": 1, "sharedWith.status": 1 });
+
 const Wallet: Model<IWallet> =
   mongoose.models.Wallet ?? mongoose.model<IWallet>("Wallet", WalletSchema);
 
