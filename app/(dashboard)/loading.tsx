@@ -1,9 +1,9 @@
 import PageLoading from "@/components/ui/PageLoading";
 
-export default function AdminLoading() {
+export default function DashboardLoading() {
   return (
     <PageLoading
-      title="Loading..."
+      title="Updating Ledger..."
       subtitle="Fetching your financial data"
       fullScreen={false}
       className="min-h-[70vh]"

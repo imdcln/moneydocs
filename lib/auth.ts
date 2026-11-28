@@ -131,83 +131,96 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           const cookieStore = await cookies();
           const headerList = await headers();
 
-          // 1. Check if the user is already logged in (connecting Google from account settings)
-          const sessionCookie =
-            cookieStore.get("__Secure-authjs.session-token")?.value ||
-            cookieStore.get("authjs.session-token")?.value ||
-            cookieStore.get("__Secure-next-auth.session-token")?.value ||
-            cookieStore.get("next-auth.session-token")?.value;
+          // 1. Check if this is an explicit account-linking request from account settings
+          const callbackUrlCookie =
+            cookieStore.get("__Secure-authjs.callback-url")?.value ||
+            cookieStore.get("authjs.callback-url")?.value ||
+            cookieStore.get("__Secure-next-auth.callback-url")?.value ||
+            cookieStore.get("next-auth.callback-url")?.value ||
+            "";
 
-          if (sessionCookie) {
-            try {
-              const salt =
-                cookieStore.get("__Secure-authjs.session-token") ||
-                cookieStore.get("__Secure-next-auth.session-token")
-                  ? cookieStore.get("__Secure-authjs.session-token")
-                    ? "__Secure-authjs.session-token"
-                    : "__Secure-next-auth.session-token"
-                  : cookieStore.get("authjs.session-token")
-                  ? "authjs.session-token"
-                  : "next-auth.session-token";
+          const isExplicitLinking =
+            callbackUrlCookie.includes("/account/my-account") ||
+            callbackUrlCookie.includes("linked=google");
 
-              const decoded = await decode({
-                token: sessionCookie,
-                secret: process.env.AUTH_SECRET!,
-                salt,
-              });
+          if (isExplicitLinking) {
+            const sessionCookie =
+              cookieStore.get("__Secure-authjs.session-token")?.value ||
+              cookieStore.get("authjs.session-token")?.value ||
+              cookieStore.get("__Secure-next-auth.session-token")?.value ||
+              cookieStore.get("next-auth.session-token")?.value;
 
-              if (decoded?.userId) {
-                const loggedInUser = await User.findById(decoded.userId);
-                if (loggedInUser) {
-                  // --- Email match guard: reject if Google email ≠ logged-in user email ---
-                  if (cleanEmail !== loggedInUser.email.toLowerCase().trim()) {
-                    console.warn(
-                      `[auth:google link] Email mismatch: session=${loggedInUser.email} google=${cleanEmail}`
-                    );
-                    return `/account/my-account?error=GoogleEmailMismatch&expected=${encodeURIComponent(loggedInUser.email)}`;
-                  }
+            if (sessionCookie) {
+              try {
+                const salt =
+                  cookieStore.get("__Secure-authjs.session-token") ||
+                  cookieStore.get("__Secure-next-auth.session-token")
+                    ? cookieStore.get("__Secure-authjs.session-token")
+                      ? "__Secure-authjs.session-token"
+                      : "__Secure-next-auth.session-token"
+                    : cookieStore.get("authjs.session-token")
+                    ? "authjs.session-token"
+                    : "next-auth.session-token";
 
-                  // Verify that this Google account isn't already claimed by another user
-                  const existingAcc = await Account.findOne({
-                    provider: "google",
-                    providerAccountId: account.providerAccountId,
-                  });
-                  if (
-                    existingAcc &&
-                    String(existingAcc.userId) !== String(loggedInUser._id)
-                  ) {
-                    return "/account/my-account?error=GoogleAccountAlreadyLinkedToOther";
-                  }
+                const decoded = await decode({
+                  token: sessionCookie,
+                  secret: process.env.AUTH_SECRET!,
+                  salt,
+                });
 
-                  loggedInUser.googleId = account.providerAccountId;
-                  // Mark account as verified when Google is linked
-                  loggedInUser.isVerified = true;
-                  await loggedInUser.save();
+                if (decoded?.userId) {
+                  const loggedInUser = await User.findById(decoded.userId);
+                  if (loggedInUser) {
+                    // --- Email match guard: reject if Google email ≠ logged-in user email ---
+                    if (cleanEmail !== loggedInUser.email.toLowerCase().trim()) {
+                      console.warn(
+                        `[auth:google link] Email mismatch: session=${loggedInUser.email} google=${cleanEmail}`
+                      );
+                      return `/account/my-account?error=GoogleEmailMismatch&expected=${encodeURIComponent(loggedInUser.email)}`;
+                    }
 
-                  await Account.findOneAndUpdate(
-                    { provider: "google", providerAccountId: account.providerAccountId },
-                    {
-                      userId: loggedInUser._id,
+                    // Verify that this Google account isn't already claimed by another user
+                    const existingAcc = await Account.findOne({
                       provider: "google",
                       providerAccountId: account.providerAccountId,
-                      emailVerified: true,
-                      type: "oauth",
-                    },
-                    { upsert: true, new: true }
-                  );
+                    });
+                    if (
+                      existingAcc &&
+                      String(existingAcc.userId) !== String(loggedInUser._id)
+                    ) {
+                      return "/account/my-account?error=GoogleAccountAlreadyLinkedToOther";
+                    }
 
-                  // Also update the credentials account emailVerified if present
-                  await Account.findOneAndUpdate(
-                    { provider: "credentials", providerAccountId: cleanEmail },
-                    { emailVerified: true },
-                    { new: false }
-                  );
+                    loggedInUser.googleId = account.providerAccountId;
+                    // Mark account as verified when Google is linked
+                    loggedInUser.isVerified = true;
+                    await loggedInUser.save();
 
-                  return "/account/my-account?linked=google";
+                    await Account.findOneAndUpdate(
+                      { provider: "google", providerAccountId: account.providerAccountId },
+                      {
+                        userId: loggedInUser._id,
+                        provider: "google",
+                        providerAccountId: account.providerAccountId,
+                        emailVerified: true,
+                        type: "oauth",
+                      },
+                      { upsert: true, new: true }
+                    );
+
+                    // Also update the credentials account emailVerified if present
+                    await Account.findOneAndUpdate(
+                      { provider: "credentials", providerAccountId: cleanEmail },
+                      { emailVerified: true },
+                      { new: false }
+                    );
+
+                    return "/account/my-account?linked=google";
+                  }
                 }
+              } catch (linkErr) {
+                console.error("[auth:google link-session error]:", linkErr);
               }
-            } catch (linkErr) {
-              console.error("[auth:google link-session error]:", linkErr);
             }
           }
 
@@ -245,50 +258,31 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               { upsert: true, new: true }
             );
           } else {
+            // Existing user with this email: Google authentication verifies email ownership!
+            existingUser.googleId = account.providerAccountId;
+            existingUser.isVerified = true;
+            if (user.image && !existingUser.image) {
+              existingUser.image = user.image;
+            }
+            await existingUser.save();
+
+            await Account.findOneAndUpdate(
+              { provider: "google", providerAccountId: account.providerAccountId },
+              {
+                userId: existingUser._id,
+                provider: "google",
+                providerAccountId: account.providerAccountId,
+                emailVerified: true,
+                type: "oauth",
+              },
+              { upsert: true, new: true }
+            );
+
+            // Also maintain credentials Account mapping as well if credentials account existed
             const hasExistingPassword = Boolean(
               existingUser.passwordHash || existingUser.password
             );
-
-            // If account was already registered with Google or has no password set
-            if (
-              existingUser.googleId === account.providerAccountId ||
-              !hasExistingPassword
-            ) {
-              if (!existingUser.googleId) {
-                existingUser.googleId = account.providerAccountId;
-              }
-              existingUser.isVerified = true;
-              await existingUser.save();
-
-              await Account.findOneAndUpdate(
-                { provider: "google", providerAccountId: account.providerAccountId },
-                {
-                  userId: existingUser._id,
-                  provider: "google",
-                  providerAccountId: account.providerAccountId,
-                  emailVerified: true,
-                  type: "oauth",
-                },
-                { upsert: true, new: true }
-              );
-            } else if (existingUser.isVerified) {
-              // Collision handling: Automatically link Google to an existing VERIFIED email/password account
-              existingUser.googleId = account.providerAccountId;
-              await existingUser.save();
-
-              await Account.findOneAndUpdate(
-                { provider: "google", providerAccountId: account.providerAccountId },
-                {
-                  userId: existingUser._id,
-                  provider: "google",
-                  providerAccountId: account.providerAccountId,
-                  emailVerified: true,
-                  type: "oauth",
-                },
-                { upsert: true, new: true }
-              );
-
-              // Maintain credentials Account mapping as well
+            if (hasExistingPassword) {
               await Account.findOneAndUpdate(
                 { provider: "credentials", providerAccountId: cleanEmail },
                 {
@@ -300,19 +294,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 },
                 { upsert: true, setDefaultsOnInsert: true }
               );
-            } else {
-              // Collision handling: Existing UNVERIFIED email/password account!
-              // Require existing password to confirm ownership before linking
-              const collisionToken = generateCollisionToken({
-                email: cleanEmail,
-                providerAccountId: account.providerAccountId,
-                name: user.name || "",
-                image: user.image || "",
-              });
-
-              return `/auth/signin?collision=unverified&email=${encodeURIComponent(
-                cleanEmail
-              )}&token=${encodeURIComponent(collisionToken)}`;
             }
           }
 

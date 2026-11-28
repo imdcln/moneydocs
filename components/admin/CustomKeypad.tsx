@@ -1,14 +1,34 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { Delete, ChevronRight } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
 
-interface CustomKeypadProps {
+export type QuickOptionItem = string | { label: string; value: string };
+export type QuickOptionsType = "none" | "amounts" | "budget" | "balance" | QuickOptionItem[];
+
+const QUICK_OPTION_PRESETS: Record<"none" | "amounts" | "budget" | "balance", QuickOptionItem[]> = {
+  none: [],
+  amounts: ["100.0", "1000.0", "10000.0", "20000.0", "50000.0"],
+  budget: ["100000", "500000", "1000000", "2000000", "5000000"],
+  balance: ["100000", "500000", "1000000", "5000000", "10000000"],
+};
+
+export interface CustomKeypadProps {
   value: string;
   onChange: (val: string) => void;
   onSubmit?: () => void;
+  onClose?: () => void;
   className?: string;
+  quickOptions?: QuickOptionsType;
+  /** @deprecated Use quickOptions="amounts" | "none" instead */
   showQuickChips?: boolean;
+  /** Whether physical keyboard input is active while this keypad is mounted (default: true) */
+  enablePhysicalKeyboard?: boolean;
+  /** Whether pressing > / Enter on a math expression also invokes onSubmit immediately (default: false) */
+  submitOnMathEvaluate?: boolean;
+  /** Value to set when Clear (C / Delete) is pressed (default: "") */
+  clearValue?: string;
 }
 
 /**
@@ -27,7 +47,7 @@ export function safeEvaluateMath(expr: string): string {
     if (!tokens) return "0";
 
     // Filter out trailing incomplete operators
-    let validTokens = [...tokens];
+    const validTokens = [...tokens];
     while (validTokens.length > 0 && /[+\-*/]/.test(validTokens[validTokens.length - 1])) {
       validTokens.pop();
     }
@@ -68,18 +88,35 @@ export function safeEvaluateMath(expr: string): string {
   }
 }
 
+function resolveQuickOptions(
+  quickOptions?: QuickOptionsType,
+  showQuickChips?: boolean
+): QuickOptionItem[] {
+  if (quickOptions !== undefined) {
+    if (Array.isArray(quickOptions)) return quickOptions;
+    return QUICK_OPTION_PRESETS[quickOptions] ?? [];
+  }
+  if (showQuickChips === false) return [];
+  return QUICK_OPTION_PRESETS.amounts;
+}
+
 export default function CustomKeypad({
   value,
   onChange,
   onSubmit,
+  onClose,
   className = "",
+  quickOptions,
   showQuickChips = true,
+  enablePhysicalKeyboard = true,
+  submitOnMathEvaluate = false,
+  clearValue = "",
 }: CustomKeypadProps) {
-  const quickAmounts = ["100.0", "1000.0", "10000.0", "20000.0", "50000.0"];
+  const resolvedQuickOptions = resolveQuickOptions(quickOptions, showQuickChips);
 
   const handleKeyClick = (key: string) => {
     if (key === "C") {
-      onChange("");
+      onChange(clearValue);
       return;
     }
 
@@ -91,10 +128,14 @@ export default function CustomKeypad({
     }
 
     if (key === "SUBMIT") {
-      // Evaluate if math expression
-      if (/[+×÷\-\*\/]/.test(value)) {
+      const hasOperator = /[+×÷\-\*\/]/.test(value);
+      if (hasOperator) {
         const evaluated = safeEvaluateMath(value);
         onChange(evaluated);
+        if (submitOnMathEvaluate && onSubmit) {
+          onSubmit();
+        }
+        return;
       }
       if (onSubmit) {
         onSubmit();
@@ -114,8 +155,12 @@ export default function CustomKeypad({
     if (key === ".") {
       if (!value) {
         onChange("0.");
-      } else if (!value.includes(".")) {
-        onChange(value + ".");
+      } else {
+        const segments = value.split(/[+\-×÷*/]/);
+        const currentSegment = segments[segments.length - 1] ?? "";
+        if (!currentSegment.includes(".")) {
+          onChange((currentSegment === "" ? value + "0" : value) + ".");
+        }
       }
       return;
     }
@@ -142,29 +187,126 @@ export default function CustomKeypad({
     }
   };
 
-  const handleQuickChip = (amt: string) => {
-    // Clean formatted number to pure float string
-    const num = parseFloat(amt);
+  // Keep latest handlers in refs so physical keyboard listener never goes stale
+  // and works immediately without needing to click the keypad first.
+  const handleKeyClickRef = useRef(handleKeyClick);
+  handleKeyClickRef.current = handleKeyClick;
+
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!enablePhysicalKeyboard) return;
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const activeEl = (document.activeElement || e.target) as HTMLElement | null;
+      if (activeEl) {
+        const tag = activeEl.tagName;
+        if (tag === "TEXTAREA" || tag === "SELECT" || activeEl.isContentEditable) {
+          return;
+        }
+        if (tag === "INPUT") {
+          const inputEl = activeEl as HTMLInputElement;
+          const isReadOnlyKeypadDisplay = inputEl.readOnly || inputEl.inputMode === "none";
+          const isNonTextButton = ["button", "submit", "reset"].includes(inputEl.type);
+          if (!isReadOnlyKeypadDisplay && !isNonTextButton) {
+            return;
+          }
+        }
+      }
+
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onCloseRef.current?.();
+        return;
+      }
+
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        handleKeyClickRef.current("SUBMIT");
+        return;
+      }
+
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+        handleKeyClickRef.current(e.key);
+        return;
+      }
+
+      if (e.key === "." || e.key === ",") {
+        e.preventDefault();
+        e.stopPropagation();
+        handleKeyClickRef.current(".");
+        return;
+      }
+
+      if (e.key === "+" || e.key === "-" || e.key === "*" || e.key === "/") {
+        e.preventDefault();
+        e.stopPropagation();
+        const op = e.key === "*" ? "×" : e.key === "/" ? "÷" : e.key;
+        handleKeyClickRef.current(op);
+        return;
+      }
+
+      if (e.key === "Backspace") {
+        e.preventDefault();
+        e.stopPropagation();
+        handleKeyClickRef.current("BACKSPACE");
+        return;
+      }
+
+      if (e.key === "c" || e.key === "C" || e.key === "Delete") {
+        e.preventDefault();
+        e.stopPropagation();
+        handleKeyClickRef.current("C");
+        return;
+      }
+
+      // Strictly block any other printable characters so only keypad numbers and symbols are accepted
+      if (e.key.length === 1) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [enablePhysicalKeyboard]);
+
+  const handleQuickChip = (item: QuickOptionItem) => {
+    const raw = typeof item === "string" ? item : item.value;
+    const num = parseFloat(raw);
     if (!isNaN(num)) {
       onChange(String(num));
+    } else {
+      onChange(raw);
     }
   };
 
   return (
     <div className={`w-full select-none ${className}`}>
-      {/* Quick Chips Row */}
-      {showQuickChips && (
+      {/* Quick Options Row */}
+      {resolvedQuickOptions.length > 0 && (
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-2 px-1">
-          {quickAmounts.map((amt) => (
-            <button
-              key={amt}
-              type="button"
-              onClick={() => handleQuickChip(amt)}
-              className="flex-shrink-0 px-4 py-1.5 rounded-full bg-[#202228] border border-white/6 hover:border-[var(--color-primary-border)] text-slate-300 text-xs font-semibold hover:text-white transition-all active:scale-95"
-            >
-              {amt}
-            </button>
-          ))}
+          {resolvedQuickOptions.map((item) => {
+            const label = typeof item === "string" ? item : item.label;
+            const key = typeof item === "string" ? item : `${item.label}-${item.value}`;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => handleQuickChip(item)}
+                className="flex-shrink-0 px-4 py-1.5 rounded-full bg-[#202228] border border-white/6 hover:border-[var(--color-primary-border)] text-slate-300 text-xs font-semibold hover:text-white transition-all active:scale-95"
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -319,5 +461,114 @@ export default function CustomKeypad({
         </button>
       </div>
     </div>
+  );
+}
+
+export interface CustomKeypadDrawerProps extends CustomKeypadProps {
+  isOpen: boolean;
+  onClose: () => void;
+  title?: string;
+  currencyCode?: string;
+  displayValue?: string;
+  valueColorClassName?: string;
+  banner?: React.ReactNode;
+  footer?: React.ReactNode;
+  overlayZIndexClass?: string;
+  panelZIndexClass?: string;
+  overlayClassName?: string;
+  panelClassName?: string;
+}
+
+export function CustomKeypadDrawer({
+  isOpen,
+  onClose,
+  title = "Amount",
+  currencyCode,
+  displayValue,
+  valueColorClassName = "text-[var(--color-primary-light)]",
+  banner,
+  footer,
+  overlayZIndexClass = "z-[75]",
+  panelZIndexClass = "z-[80]",
+  overlayClassName = "bg-black/40",
+  panelClassName = "",
+  value,
+  onChange,
+  onSubmit,
+  className,
+  quickOptions,
+  showQuickChips,
+  enablePhysicalKeyboard = true,
+  submitOnMathEvaluate = false,
+  clearValue = "",
+}: CustomKeypadDrawerProps) {
+  // Blur any previously focused trigger button when the drawer opens
+  // so Enter/Space immediately belongs to the keypad without clicking background buttons.
+  useEffect(() => {
+    if (isOpen && typeof document !== "undefined") {
+      const activeEl = document.activeElement;
+      if (activeEl instanceof HTMLElement && activeEl.tagName === "BUTTON") {
+        activeEl.blur();
+      }
+    }
+  }, [isOpen]);
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <>
+          <motion.div
+            key="custom-keypad-overlay"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            onClick={onClose}
+            className={`fixed inset-0 ${overlayZIndexClass} ${overlayClassName}`}
+          />
+          <motion.div
+            key="custom-keypad-panel"
+            initial={{ y: "100%" }}
+            animate={{ y: 0 }}
+            exit={{ y: "100%" }}
+            transition={{ type: "spring", damping: 30, stiffness: 350 }}
+            className={`fixed bottom-0 left-0 right-0 ${panelZIndexClass} w-full max-w-lg mx-auto bg-[#18191f] border-t border-white/10 rounded-t-3xl shadow-2xl px-4 pt-3 pb-safe ${panelClassName}`}
+          >
+            <div className="flex justify-center mb-3">
+              <div className="w-10 h-1 rounded-full bg-white/20" />
+            </div>
+            <div className="flex items-center justify-between px-2 pb-3 border-b border-white/6 mb-2">
+              <span className="text-slate-400 text-xs font-semibold uppercase tracking-wider">
+                {title}
+              </span>
+              <div className="flex items-center gap-2">
+                {currencyCode && (
+                  <span className="text-xs font-bold text-slate-400 bg-white/6 px-2 py-0.5 rounded-lg">
+                    {currencyCode}
+                  </span>
+                )}
+                <span className={`text-2xl font-extrabold tracking-tight ${valueColorClassName}`}>
+                  {displayValue ?? (value || "0")}
+                </span>
+              </div>
+            </div>
+            {banner}
+            <CustomKeypad
+              value={value}
+              onChange={onChange}
+              onSubmit={onSubmit}
+              onClose={onClose}
+              className={className}
+              quickOptions={quickOptions}
+              showQuickChips={showQuickChips}
+              enablePhysicalKeyboard={enablePhysicalKeyboard}
+              submitOnMathEvaluate={submitOnMathEvaluate}
+              clearValue={clearValue}
+            />
+            {footer}
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
   );
 }

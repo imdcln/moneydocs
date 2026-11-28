@@ -53,13 +53,14 @@ export async function GET(req: NextRequest) {
   const page = Math.max(1, parseInt(searchParams.get("page") ?? "1"));
   const limitParam = searchParams.get("limit");
   const limit = limitParam ? Math.min(1000, Math.max(1, parseInt(limitParam))) : 50;
+  const noCount = searchParams.get("noCount") === "1";
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const query: Record<string, any> = {};
 
   if (walletId && walletId !== "ALL" && walletId !== "GLOBAL") {
     if (Types.ObjectId.isValid(walletId)) {
-      const targetWallet = await Wallet.findById(walletId).lean();
+      const targetWallet = await Wallet.findById(walletId).select("_id userId sharedWith").lean();
       if (!targetWallet) {
         return NextResponse.json({ transactions: [], total: 0, page, limit });
       }
@@ -78,7 +79,9 @@ export async function GET(req: NextRequest) {
     // "ALL" or omitted: show user's own txs + txs from any shared wallet user can read
     const sharedWallets = await Wallet.find({
       "sharedWith.email": userEmail,
-    }).lean();
+    })
+      .select("_id userId sharedWith")
+      .lean();
     const readableSharedWalletIds = sharedWallets
       .filter((w) => getUserWalletPermissions(w as any, userEmail, userId).transactions.read)
       .map((w) => w._id);
@@ -106,7 +109,7 @@ export async function GET(req: NextRequest) {
       .populate({ path: "walletId", select: "name icon currency", strictPopulate: false })
       .populate({ path: "eventId", select: "name icon currency status", strictPopulate: false })
       .lean(),
-    Transaction.countDocuments(query),
+    noCount ? Promise.resolve(0) : Transaction.countDocuments(query),
   ]);
 
   const txRes = NextResponse.json({ transactions, total, page, limit });

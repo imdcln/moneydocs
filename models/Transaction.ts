@@ -102,6 +102,7 @@ const TransactionSchema = new Schema<ITransaction>(
 TransactionSchema.index({ userId: 1, date: -1 });
 TransactionSchema.index({ userId: 1, type: 1 });
 TransactionSchema.index({ userId: 1, category: 1 });
+TransactionSchema.index({ walletId: 1, date: -1 });
 
 const Transaction: Model<ITransaction> =
   mongoose.models.Transaction ??

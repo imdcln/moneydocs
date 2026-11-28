@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { Globe, Check, ChevronDown } from "lucide-react";
-import { WalletGraphic } from "@/components/ui/AppIcons";
+import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
 import { CURRENCY_INFO, SupportedCurrency, getCurrencyDisplayCode } from "@/lib/currency";
 import { useWalletContext } from "@/hooks/useWalletContext";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
@@ -56,7 +56,7 @@ export default function WalletSwitcher({
           {selectedWalletId === "ALL" ? (
             <Globe className="w-4 h-4 text-[var(--color-primary-light)] flex-shrink-0" />
           ) : (
-            <WalletGraphic size={20} className="rounded-md flex-shrink-0" />
+            <WalletTypeIcon type={selectedWallet?.type} size="xs" />
           )}
           <ChevronDown
             className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 flex-shrink-0 ${
@@ -75,7 +75,7 @@ export default function WalletSwitcher({
           {selectedWalletId === "ALL" ? (
             <Globe className="w-4 h-4 text-[var(--color-primary-light)] flex-shrink-0" />
           ) : (
-            <WalletGraphic size={20} className="rounded-md flex-shrink-0" />
+            <WalletTypeIcon type={selectedWallet?.type} size="xs" />
           )}
           <span className="text-white text-xs font-bold truncate max-w-[120px]">{walletLabel}</span>
           <ChevronDown
@@ -134,13 +134,14 @@ export default function WalletSwitcher({
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <CurrencyFlag flag={meta?.flag ?? "💳"} code={w.currency} className="text-base" />
+                      <WalletTypeIcon type={w.type} size="sm" />
                       <div className="text-left min-w-0">
                         <p className="font-semibold text-sm truncate">{w.name}</p>
-                        <p className="text-[11px] text-slate-400">
-                          {getCurrencyDisplayCode(w.currency)}
+                        <p className="text-[11px] text-slate-400 flex items-center gap-1">
+                          <CurrencyFlag flag={meta?.flag ?? "💳"} code={w.currency} className="text-[11px]" />
+                          <span>{getCurrencyDisplayCode(w.currency)}</span>
                           {w.isDefault && (
-                            <span className="ml-1.5 text-[var(--color-primary-light)] font-bold">· Default</span>
+                            <span className="ml-0.5 text-[var(--color-primary-light)] font-bold">· Default</span>
                           )}
                         </p>
                       </div>

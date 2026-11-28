@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   Eye,
@@ -13,17 +14,24 @@ import {
   Target,
 } from "lucide-react";
 import { formatMoney } from "@/lib/currency";
-import { WalletGraphic } from "@/components/ui/AppIcons";
+import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
 import CategoryIcon from "@/components/ui/CategoryIcon";
 import BudgetCategoryIcons from "@/components/admin/budget/BudgetCategoryIcons";
 import { getBudgetCategoryIcons, getBudgetDisplayName } from "@/lib/budgetUtils";
 import { getCategoryDisplayName } from "@/lib/categories";
-import MonthlySpendingReportChart from "@/components/admin/MonthlySpendingReportChart";
-import GlobalCurrencyModal from "@/components/admin/GlobalCurrencyModal";
-import WalletManagerModal from "@/components/admin/WalletManagerModal";
 import { useAdminModal } from "@/hooks/useAdminModal";
-import { useTheme } from "@/context/ThemeContext";
-import PageLoading from "@/components/ui/PageLoading";
+
+const MonthlySpendingReportChart = dynamic(
+  () => import("@/components/admin/MonthlySpendingReportChart"),
+  {
+    loading: () => (
+      <div className="h-[340px] rounded-3xl bg-[#141519] border border-white/8 animate-pulse" />
+    ),
+  }
+);
+const GlobalCurrencyModal = dynamic(
+  () => import("@/components/admin/GlobalCurrencyModal")
+);
 
 interface Wallet {
   _id: string;
@@ -98,12 +106,10 @@ export default function HomeDashboard({
   monthYear,
 }: HomeDashboardProps) {
   const router = useRouter();
-  const [walletList, setWalletList] = useState<Wallet[]>(wallets);
   const [hideBalance, setHideBalance] = useState(false);
   const [isCurrencyModalOpen, setIsCurrencyModalOpen] = useState(
     user.hasCompletedOnboarding === false
   );
-  const [isWalletModalOpen, setIsWalletModalOpen] = useState(false);
   const [activeBudgetTab, setActiveBudgetTab] = useState<string>("MONTH");
 
   useEffect(() => {
@@ -116,16 +122,9 @@ export default function HomeDashboard({
   }, []);
   const [showTooltip, setShowTooltip] = useState(false);
   const { openModal } = useAdminModal();
-  const { currentColor, isThemeLoaded } = useTheme();
-  const [mounted, setMounted] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
-    setWalletList(wallets);
-  }, [wallets]);
-
-  useEffect(() => {
-    setMounted(true);
     // Fetch unread notification count for the bell badge
     fetch("/api/notifications?limit=1")
       .then((r) => (r.ok ? r.json() : null))
@@ -135,17 +134,8 @@ export default function HomeDashboard({
       .catch(() => {});
   }, []);
 
-  if (!mounted || !isThemeLoaded) {
-    return (
-      <PageLoading
-        title="Loading Dashboard..."
-        subtitle="Setting up your dashboard & theme"
-      />
-    );
-  }
-
   const globalCurrency = user.baseCurrency || "IDR";
-  const displayedWallets = walletList.slice(0, 3);
+  const displayedWallets = wallets.slice(0, 3);
 
   return (
     <div className="px-4 pt-4 pb-nav-safe max-w-lg mx-auto space-y-6">
@@ -213,13 +203,13 @@ export default function HomeDashboard({
       <div className="money-card p-5 bg-[#141519] border border-white/8 rounded-3xl shadow-xl">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-white text-base font-bold tracking-tight">My Wallets</h2>
-          <button
-            onClick={() => setIsWalletModalOpen(true)}
-            className="text-xs font-semibold tracking-wide transition-colors cursor-pointer"
-            style={{ color: currentColor.primaryLight }}
+          <Link
+            href="/wallets"
+            className="text-xs font-semibold tracking-wide transition-colors"
+            style={{ color: "var(--color-primary-light)" }}
           >
             See all
-          </button>
+          </Link>
         </div>
 
         {displayedWallets.length > 0 ? (
@@ -241,7 +231,7 @@ export default function HomeDashboard({
                   className="flex items-center justify-between p-3.5 rounded-2xl bg-[#1b1c22] border border-white/5 hover:border-white/12 transition-all cursor-pointer group"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <WalletGraphic size={44} />
+                    <WalletTypeIcon type={wallet.type} size="xl" />
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <p className="text-white font-bold text-sm tracking-wide transition-colors truncate">
@@ -276,17 +266,17 @@ export default function HomeDashboard({
             <p className="text-slate-400 text-xs mt-1 mb-3">
               Add your Cash wallet to start tracking your daily expenses
             </p>
-            <button
-              onClick={() => setIsWalletModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white font-bold text-xs transition-colors shadow-md cursor-pointer"
+            <Link
+              href="/wallets"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white font-bold text-xs transition-colors shadow-md"
               style={{
-                backgroundColor: currentColor.primary,
-                boxShadow: `0 4px 14px ${currentColor.glow}`,
+                backgroundColor: "var(--color-primary)",
+                boxShadow: "0 4px 14px var(--color-primary-glow)",
               }}
             >
               <Plus className="w-4 h-4 stroke-[3]" />
               Create Cash Wallet
-            </button>
+            </Link>
           </div>
         )}
       </div>
@@ -322,7 +312,7 @@ export default function HomeDashboard({
           <div className="money-card p-5 bg-[#141519] border border-white/8 rounded-3xl shadow-xl">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
-                <Target className="w-4 h-4" style={{ color: currentColor.primaryLight }} />
+                <Target className="w-4 h-4" style={{ color: "var(--color-primary-light)" }} />
                 <h3 className="text-white text-base font-bold tracking-tight">Budgets Report</h3>
                 <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-slate-300">
                   {tabLabel}
@@ -331,7 +321,7 @@ export default function HomeDashboard({
               <Link
                 href="/budgets"
                 className="text-xs font-semibold tracking-wide transition-colors"
-                style={{ color: currentColor.primaryLight }}
+                style={{ color: "var(--color-primary-light)" }}
               >
                 See all
               </Link>
@@ -343,7 +333,7 @@ export default function HomeDashboard({
                 <Link
                   href="/budgets"
                   className="mt-2 inline-block hover:underline font-semibold"
-                  style={{ color: currentColor.primaryLight }}
+                  style={{ color: "var(--color-primary-light)" }}
                 >
                   + Create a category budget
                 </Link>
@@ -373,7 +363,7 @@ export default function HomeDashboard({
                         style={{
                           width: `${b.percentUsed}%`,
                           backgroundColor:
-                            b.percentUsed > 90 ? "#ef4444" : b.percentUsed > 70 ? "#f59e0b" : currentColor.primary,
+                            b.percentUsed > 90 ? "#ef4444" : b.percentUsed > 70 ? "#f59e0b" : "var(--color-primary)",
                         }}
                       />
                     </div>
@@ -392,7 +382,7 @@ export default function HomeDashboard({
           <Link
             href="/transactions"
             className="text-xs font-semibold tracking-wide transition-colors"
-            style={{ color: currentColor.primaryLight }}
+            style={{ color: "var(--color-primary-light)" }}
           >
             See all
           </Link>
@@ -404,7 +394,7 @@ export default function HomeDashboard({
             <button
               onClick={openModal}
               className="mt-2 inline-flex items-center gap-1 hover:underline text-xs font-semibold cursor-pointer"
-              style={{ color: currentColor.primaryLight }}
+              style={{ color: "var(--color-primary-light)" }}
             >
               <Plus className="w-3.5 h-3.5" /> Add your first transaction
             </button>
@@ -467,18 +457,6 @@ export default function HomeDashboard({
         onClose={() => setIsCurrencyModalOpen(false)}
         currentCurrency={globalCurrency}
         isOnboarding={user.hasCompletedOnboarding === false}
-      />
-
-      {/* Wallet Manager Modal */}
-      <WalletManagerModal
-        isOpen={isWalletModalOpen}
-        onClose={() => setIsWalletModalOpen(false)}
-        wallets={walletList}
-        onWalletUpdated={(updated) => {
-          if (updated && Array.isArray(updated)) {
-            setWalletList(updated);
-          }
-        }}
       />
     </div>
   );

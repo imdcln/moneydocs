@@ -37,6 +37,7 @@ export interface IUser extends Document {
   hasCompletedOnboarding?: boolean;
   profileColor?: string;
   devices?: IUserDevice[];
+  revokedDeviceIds?: string[];
   pushSubscriptions?: IPushSubscription[];
   createdAt: Date;
   updatedAt: Date;
@@ -60,6 +61,7 @@ const UserSchema = new Schema<IUser>(
     walletOrder: [{ type: Schema.Types.ObjectId, ref: "Wallet" }],
     hasCompletedOnboarding: { type: Boolean, default: false },
     profileColor: { type: String, default: "from-pink-500 to-rose-400" },
+    revokedDeviceIds: [{ type: String }],
     devices: [
       {
         deviceId: { type: String, required: true },

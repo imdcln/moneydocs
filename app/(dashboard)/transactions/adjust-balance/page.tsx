@@ -18,7 +18,7 @@ import {
   Lock,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import CustomKeypad, { safeEvaluateMath } from "@/components/admin/CustomKeypad";
+import { CustomKeypadDrawer, safeEvaluateMath } from "@/components/admin/CustomKeypad";
 import { useWalletContext } from "@/hooks/useWalletContext";
 import { getCurrencyDisplayCode } from "@/lib/currency";
 import PageLoading from "@/components/ui/PageLoading";
@@ -310,62 +310,6 @@ function AdjustBalanceContent() {
     rawAmountRef.current = rawAmount;
   }, [rawAmount]);
 
-  // Physical keyboard listener — only active while keypad popup is open
-  useEffect(() => {
-    if (!isKeypadOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (isWalletPickerOpen) return;
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setIsKeypadOpen(false);
-        return;
-      }
-      if (e.key === "Enter") {
-        e.preventDefault();
-        if (/[+\-×÷*/]/.test(rawAmountRef.current)) {
-          setRawAmount(safeEvaluateMath(rawAmountRef.current));
-        } else {
-          setIsKeypadOpen(false);
-          handleSave();
-        }
-        return;
-      }
-      if (/^[0-9]$/.test(e.key)) {
-        e.preventDefault();
-        setRawAmount((prev) => (prev === "0" ? e.key : prev + e.key));
-      } else if (e.key === "." || e.key === ",") {
-        e.preventDefault();
-        setRawAmount((prev) => {
-          if (!prev) return "0.";
-          if (prev.includes(".")) return prev;
-          return prev + ".";
-        });
-      } else if (["+", "-", "*", "/"].includes(e.key)) {
-        e.preventDefault();
-        const op = e.key === "*" ? "×" : e.key === "/" ? "÷" : e.key;
-        setRawAmount((prev) => {
-          if (!prev) return prev;
-          const last = prev[prev.length - 1];
-          if (["+", "-", "×", "÷"].includes(last)) return prev.slice(0, -1) + op;
-          return prev + op;
-        });
-      } else if (e.key === "Backspace") {
-        e.preventDefault();
-        setRawAmount((prev) => prev.slice(0, -1) || "0");
-      } else if (e.key === "c" || e.key === "C" || e.key === "Delete") {
-        e.preventDefault();
-        setRawAmount("0");
-      }
-    };
-
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isKeypadOpen, isWalletPickerOpen]);
-
   const handleWalletSelect = (wallet: Wallet) => {
     setSelectedWalletId(wallet._id);
     setRawAmount(String(wallet.balance || 0));
@@ -611,61 +555,33 @@ function AdjustBalanceContent() {
       </div>
 
       {/* Floating Custom Keypad — slides up from bottom when amount tapped */}
-      <AnimatePresence>
-        {isKeypadOpen && (
-          <div key="balance-keypad-container">
-            <motion.div
-              key="balance-keypad-overlay"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.15 }}
-              onClick={() => setIsKeypadOpen(false)}
-              className="fixed inset-0 z-[75] bg-black/40"
-            />
-            <motion.div
-              key="balance-keypad-panel"
-              initial={{ y: "100%" }}
-              animate={{ y: 0 }}
-              exit={{ y: "100%" }}
-              transition={{ type: "spring", damping: 30, stiffness: 350 }}
-              className="fixed bottom-0 left-0 right-0 z-[80] w-full max-w-lg mx-auto bg-[#18191f] border-t border-white/10 rounded-t-3xl shadow-2xl px-4 pt-3 pb-safe"
+      <CustomKeypadDrawer
+        isOpen={isKeypadOpen}
+        onClose={() => setIsKeypadOpen(false)}
+        title="Balance"
+        currencyCode={getCurrencyDisplayCode(selectedWallet?.currency || "IDR")}
+        displayValue={formatThousands(rawAmount) || "0"}
+        valueColorClassName="text-[#29b6f6]"
+        value={rawAmount}
+        onChange={(val) => setRawAmount(val)}
+        onSubmit={handleKeypadSubmit}
+        quickOptions="none"
+        clearValue="0"
+        enablePhysicalKeyboard={!isWalletPickerOpen}
+        footer={
+          <div className="flex items-center gap-3 px-2 pt-3 pb-5 border-t border-white/8 mt-2">
+            <button
+              type="button"
+              onClick={handleKeypadSubmit}
+              disabled={saving}
+              className="flex-1 py-3.5 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] disabled:opacity-50 text-center cursor-pointer"
+              style={{ boxShadow: "0 6px 16px var(--color-primary-glow)" }}
             >
-              <div className="flex justify-center mb-3">
-                <div className="w-10 h-1 rounded-full bg-white/20" />
-              </div>
-              <div className="flex items-center justify-between px-2 pb-3 border-b border-white/6 mb-2">
-                <span className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Balance</span>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-400 bg-white/6 px-2 py-0.5 rounded-lg">
-                    {getCurrencyDisplayCode(selectedWallet?.currency || "IDR")}
-                  </span>
-                  <span className="text-2xl font-extrabold text-[#29b6f6] tracking-tight">
-                    {formatThousands(rawAmount) || "0"}
-                  </span>
-                </div>
-              </div>
-              <CustomKeypad
-                value={rawAmount}
-                onChange={(val) => setRawAmount(val)}
-                onSubmit={handleKeypadSubmit}
-                showQuickChips={false}
-              />
-              <div className="flex items-center gap-3 px-2 pt-3 pb-5 border-t border-white/8 mt-2">
-                <button
-                  type="button"
-                  onClick={handleKeypadSubmit}
-                  disabled={saving}
-                  className="flex-1 py-3.5 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] disabled:opacity-50 text-center cursor-pointer"
-                  style={{ boxShadow: "0 6px 16px var(--color-primary-glow)" }}
-                >
-                  {saving ? "Saving…" : "Save Balance"}
-                </button>
-              </div>
-            </motion.div>
+              {saving ? "Saving…" : "Save Balance"}
+            </button>
           </div>
-        )}
-      </AnimatePresence>
+        }
+      />
 
       {/* Wallet Picker Modal */}
       <WalletPickerModal

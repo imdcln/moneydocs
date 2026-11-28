@@ -289,6 +289,7 @@ export async function PATCH(req: NextRequest) {
     enableNotification,
     disabledCategories,
     name,
+    type,
     icon,
     currency,
     description,
@@ -529,6 +530,17 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Permission denied to edit wallet settings" }, { status: 403 });
     }
     updateFields.name = name.trim().slice(0, 50).replace(/[<>]/g, "");
+  }
+
+  if (type && typeof type === "string") {
+    if (!isOwner && !callerPerms.editWallet) {
+      return NextResponse.json({ error: "Permission denied to edit wallet settings" }, { status: 403 });
+    }
+    const allowedTypes = ["CASH", "BANK", "E_WALLET", "INVESTMENT", "OTHER"];
+    const upperType = type.trim().toUpperCase();
+    if (allowedTypes.includes(upperType)) {
+      updateFields.type = upperType;
+    }
   }
 
   if (icon && typeof icon === "string") {

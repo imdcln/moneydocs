@@ -23,9 +23,9 @@ export const metadata: Metadata = {
   },
   description: "Money Docs — Personal finance & debt dashboard",
   icons: {
-    icon: "/assets/icons/favicon.png",
-    shortcut: "/assets/icons/favicon.png",
-    apple: "/assets/icons/favicon2.png",
+    icon: "/assets/icons/favicon.svg",
+    shortcut: "/assets/icons/favicon.svg",
+    apple: "/assets/icons/favicon2.svg",
   },
 };
 
@@ -42,7 +42,7 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <meta name="apple-mobile-web-app-title" content="Money Docs" />
-        <link rel="apple-touch-icon" href="/assets/icons/favicon2.png" />
+        <link rel="apple-touch-icon" href="/assets/icons/favicon2.svg" />
         <script
           id="dclne-theme-preinit"
           dangerouslySetInnerHTML={{

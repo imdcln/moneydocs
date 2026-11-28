@@ -18,7 +18,6 @@ export const AUTH_COOKIE_NAMES = [
   "next-auth.csrf-token",
   "authjs.callback-url",
   "__Secure-authjs.callback-url",
-  "dclne_device_id",
 ];
 
 export function clearAllAuthCookies(res: NextResponse) {

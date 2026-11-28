@@ -36,8 +36,6 @@ export default function SessionDeviceWatcher() {
           if (data.reason === "DEVICE_DISCONNECTED" || data.reason === "UNAUTHENTICATED") {
             isKickingOutRef.current = true;
             try {
-              localStorage.removeItem("dclne_device_id");
-              document.cookie = "dclne_device_id=; path=/; max-age=0; SameSite=Lax";
               document.cookie = "authjs.session-token=; path=/; max-age=0; SameSite=Lax";
               document.cookie = "next-auth.session-token=; path=/; max-age=0; SameSite=Lax";
             } catch {}

@@ -25,13 +25,25 @@ interface TxRecordSummary {
 
 function extractBestSubCategory(records: TxRecordSummary[]): string | undefined {
   if (!Array.isArray(records) || records.length === 0) return undefined;
-  const subCounts: Record<string, number> = {};
+  const subCounts: Record<string, { count: number; latestDate: Date }> = {};
   for (const r of records) {
     if (r.subCategory && typeof r.subCategory === "string" && r.subCategory.trim()) {
-      subCounts[r.subCategory] = (subCounts[r.subCategory] || 0) + 1;
+      const sub = r.subCategory.trim();
+      const dDate = r.date ? new Date(r.date) : new Date(0);
+      if (!subCounts[sub]) {
+        subCounts[sub] = { count: 1, latestDate: dDate };
+      } else {
+        subCounts[sub].count += 1;
+        if (dDate > subCounts[sub].latestDate) {
+          subCounts[sub].latestDate = dDate;
+        }
+      }
     }
   }
-  const sortedSubs = Object.entries(subCounts).sort((a, b) => b[1] - a[1]);
+  const sortedSubs = Object.entries(subCounts).sort((a, b) => {
+    if (b[1].count !== a[1].count) return b[1].count - a[1].count;
+    return b[1].latestDate.getTime() - a[1].latestDate.getTime();
+  });
   return sortedSubs.length > 0 ? sortedSubs[0][0] : undefined;
 }
 
@@ -142,8 +154,8 @@ export async function GET(req: NextRequest) {
       },
       // Frequency requirement: must have at least 3 transactions
       { $match: { count: { $gte: 3 } } },
-      // Highest frequency first, tie-break by most recent date
-      { $sort: { count: -1, latestDate: -1 } },
+      // Prefer the category with the most recent transaction, tie-break by highest frequency
+      { $sort: { latestDate: -1, count: -1 } },
       { $limit: 1 },
     ]);
 
@@ -196,8 +208,8 @@ export async function GET(req: NextRequest) {
     },
     // Must have at least 3 transactions
     { $match: { count: { $gte: 3 } } },
-    // Sort by amount, then highest count first, then most recent date
-    { $sort: { "_id.amount": 1, count: -1, latestDate: -1 } },
+    // Sort by amount, then most recent transaction first, tie-break by highest count
+    { $sort: { "_id.amount": 1, latestDate: -1, count: -1 } },
   ]);
 
   const suggestions: Record<
@@ -212,7 +224,7 @@ export async function GET(req: NextRequest) {
 
   for (const item of allFrequentStats) {
     const amtKey = String(item._id.amount);
-    // Since items are sorted with highest count first for each amount, the first occurrence is the most frequent
+    // Since items are sorted with most recent transaction first for each amount, the first occurrence wins
     if (!suggestions[amtKey]) {
       const bestSubCategory = extractBestSubCategory(item.records);
       const bestDescription = extractBestDescription(item.records, item._id.category, bestSubCategory);

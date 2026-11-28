@@ -45,7 +45,6 @@ export const CATEGORIES_TREE: ParentCategory[] = [
     children: [
       { id: "fuel", name: "Fuel & Gas", iconName: "Fuel" },
       { id: "public_transit", name: "Public Transit", iconName: "Bus" },
-      { id: "taxi", name: "Taxi & Ride-Hailing", iconName: "CarTaxiFront" },
       { id: "parking_tolls", name: "Parking & Tolls", iconName: "CircleParking" },
       { id: "maintenance", name: "Maintenance & Repairs", iconName: "Wrench" },
     ],
@@ -77,12 +76,10 @@ export const CATEGORIES_TREE: ParentCategory[] = [
     children: [
       { id: "electricity_bill", name: "Electricity Bill", iconName: "Zap" },
       { id: "gas_bill", name: "Gas Bill", iconName: "Flame" },
-      { id: "internet_bill", name: "Internet Bill", iconName: "Globe" },
       { id: "other_utility_bills", name: "Other Utility Bills", iconName: "FileText" },
-      { id: "phone_bill", name: "Phone Bill", iconName: "Phone" },
       { id: "rentals", name: "Rentals", iconName: "Home" },
-      { id: "television_bill", name: "Television Bill", iconName: "Tv" },
       { id: "water_bill", name: "Water Bill", iconName: "Droplet" },
+      { id: "laundry_bill", name: "Laundry Bill", iconName: "Shirt" },
       { id: "internet_phone", name: "Internet & Phone", iconName: "Wifi" },
       { id: "subscriptions", name: "Subscriptions & TV", iconName: "Tv" },
     ],
@@ -140,6 +137,16 @@ export const CATEGORIES_TREE: ParentCategory[] = [
       { id: "courses_books", name: "Courses & Books", iconName: "BookOpen" },
       { id: "tuition", name: "Tuition Fees", iconName: "GraduationCap" },
     ],
+  },
+  {
+    id: "donation_gift",
+    name: "Donation & Gift",
+    type: "EXPENSE",
+    iconName: "Gift",
+    color: "#f43f5e",
+    bgColor: "#380d17",
+    badgeBorder: "rgba(244, 63, 94, 0.3)",
+    children: [],
   },
   {
     id: "other_expense",

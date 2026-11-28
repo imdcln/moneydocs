@@ -19,6 +19,7 @@ import {
 import { CalendarIcon, CustomDatePicker } from "@/components/ui/AppIcons";
 import { useToast } from "@/components/ui/Toast";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
+import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
 
 export interface EventData {
   _id?: string;
@@ -331,9 +332,13 @@ export default function EventModal({
                     className="w-full flex items-center justify-between py-2 text-left cursor-pointer group"
                   >
                     <div className="flex items-center gap-4">
-                      <div className="w-8 h-8 flex items-center justify-center text-slate-400 group-hover:text-white transition-colors">
-                        <WalletIcon className="w-5 h-5" />
-                      </div>
+                      {selectedWallet ? (
+                        <WalletTypeIcon type={selectedWallet.type} size="sm" />
+                      ) : (
+                        <div className="w-8 h-8 flex items-center justify-center text-slate-400 group-hover:text-white transition-colors">
+                          <WalletIcon className="w-5 h-5" />
+                        </div>
+                      )}
                       <span className="text-slate-200 text-sm group-hover:text-white transition-colors">
                         {selectedWallet?.name || "All Wallets"}
                       </span>

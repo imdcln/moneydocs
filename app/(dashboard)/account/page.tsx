@@ -16,9 +16,9 @@ import {
   AlertCircle,
   Calculator,
   ShieldCheck,
+  FileSpreadsheet,
 } from "lucide-react";
 import GlobalCurrencyModal from "@/components/admin/GlobalCurrencyModal";
-import WalletManagerModal from "@/components/admin/WalletManagerModal";
 import ThemeColorModal from "@/components/ThemeColorModal";
 import ProfileColorModal, { getProfilePresetByGradient } from "@/components/admin/ProfileColorModal";
 import { CURRENCY_INFO, SupportedCurrency } from "@/lib/currency";
@@ -60,7 +60,6 @@ export default function AccountPage() {
     return true;
   });
   const [isCurrencyModalOpen, setIsCurrencyModalOpen] = useState(false);
-  const [isWalletModalOpen, setIsWalletModalOpen] = useState(false);
   const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
   const [isProfileColorModalOpen, setIsProfileColorModalOpen] = useState(false);
   const { currentColor, resetColor } = useTheme();
@@ -316,9 +315,9 @@ export default function AccountPage() {
         </Link>
 
         {/* My Wallets */}
-        <button
-          onClick={() => setIsWalletModalOpen(true)}
-          className="w-full flex items-center justify-between p-4 hover:bg-white/3 transition-colors text-left cursor-pointer"
+        <Link
+          href="/wallets"
+          className="flex items-center justify-between p-4 hover:bg-white/3 transition-colors cursor-pointer"
         >
           <div className="flex items-center gap-3.5">
             <div className="w-9 h-9 rounded-xl bg-slate-800 flex items-center justify-center text-slate-300">
@@ -332,7 +331,7 @@ export default function AccountPage() {
             </div>
           </div>
           <ChevronRight className="w-5 h-5 text-slate-500" />
-        </button>
+        </Link>
 
         {/* Global Currency Selector */}
         <button
@@ -378,6 +377,29 @@ export default function AccountPage() {
             <div>
               <p className="text-white font-semibold text-sm">Money Converter</p>
               <p className="text-slate-400 text-xs">Live exchange rates &amp; calculator</p>
+            </div>
+          </div>
+          <ChevronRight className="w-5 h-5 text-slate-500" />
+        </Link>
+
+        {/* Export Transactions to Excel */}
+        <Link
+          href="/transactions/export"
+          className="flex items-center justify-between p-4 hover:bg-white/3 transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-3.5">
+            <div
+              className="w-9 h-9 rounded-xl flex items-center justify-center transition-colors"
+              style={{
+                backgroundColor: currentColor.subtle,
+                color: currentColor.primaryLight,
+              }}
+            >
+              <FileSpreadsheet className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-white font-semibold text-sm">Export Transactions</p>
+              <p className="text-slate-400 text-xs">Download formatted Excel (.xlsx) report</p>
             </div>
           </div>
           <ChevronRight className="w-5 h-5 text-slate-500" />
@@ -432,18 +454,6 @@ export default function AccountPage() {
         onClose={() => setIsCurrencyModalOpen(false)}
         currentCurrency={baseCurrency}
         onCurrencyChanged={(c) => setBaseCurrency(c)}
-      />
-
-      {/* Wallet Manager Modal */}
-      <WalletManagerModal
-        isOpen={isWalletModalOpen}
-        onClose={() => setIsWalletModalOpen(false)}
-        wallets={wallets}
-        onWalletUpdated={() => {
-          fetch("/api/finance/wallets")
-            .then((r) => r.json())
-            .then((d) => setWallets(d.wallets ?? []));
-        }}
       />
 
       {/* Theme Color Settings Modal */}

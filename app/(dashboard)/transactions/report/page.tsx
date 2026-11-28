@@ -37,7 +37,7 @@ import {
 import { useWalletContext } from "@/hooks/useWalletContext";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import PageLoading from "@/components/ui/PageLoading";
-import { generatePeriodTabs, TimeRangeUnit, PeriodTabOption } from "@/app/(dashboard)/transactions/page";
+import { generatePeriodTabs, TimeRangeUnit, PeriodTabOption } from "@/lib/periodTabs";
 
 interface Transaction {
   _id: string;

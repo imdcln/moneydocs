@@ -23,8 +23,8 @@ self.addEventListener("push", (event) => {
   const title = payload.title || "Money Docs Notification";
   const options = {
     body: payload.body || "",
-    icon: payload.icon || "/assets/icons/favicon2.png",
-    badge: payload.badge || "/assets/icons/favicon2.png",
+    icon: payload.icon || "/assets/icons/favicon2.svg",
+    badge: payload.badge || "/assets/icons/favicon2.svg",
     tag: payload.tag || `notification-${Date.now()}`,
     renotify: true,
     vibrate: [150, 50, 150],

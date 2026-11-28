@@ -21,7 +21,7 @@ export default async function DashboardLayout({
     redirect("/auth/signin");
   }
 
-  // Fast server-side check: If this device was disconnected by another session while offline,
+  // Fast server-side check: If this device was explicitly revoked by another session,
   // abort dashboard rendering immediately and redirect straight to sign-in.
   const cookieStore = await cookies();
   const headerList = await headers();
@@ -33,14 +33,11 @@ export default async function DashboardLayout({
     try {
       await connectDB();
       const userDoc = (await User.findOne({ email: session.user.email.toLowerCase().trim() })
-        .select("devices")
-        .lean()) as { devices?: Array<{ deviceId: string }> } | null;
+        .select("revokedDeviceIds")
+        .lean()) as { revokedDeviceIds?: string[] } | null;
 
-      if (userDoc && Array.isArray(userDoc.devices) && userDoc.devices.length > 0) {
-        const isDeviceActive = userDoc.devices.some((d) => d.deviceId === deviceId);
-        if (!isDeviceActive) {
-          redirect("/auth/signin?disconnected=1");
-        }
+      if (userDoc && Array.isArray(userDoc.revokedDeviceIds) && userDoc.revokedDeviceIds.includes(deviceId)) {
+        redirect("/auth/signin?disconnected=1");
       }
     } catch (err: unknown) {
       // In Next.js, redirect() throws an internal NEXT_REDIRECT error that MUST be rethrown!
@@ -60,9 +57,9 @@ export default async function DashboardLayout({
             <SessionDeviceWatcher />
 
             {/* Dedicated route-level favicon enforcement */}
-            <link rel="icon" href="/assets/icons/favicon2.png" />
-            <link rel="shortcut icon" href="/assets/icons/favicon2.png" />
-            <link rel="apple-touch-icon" href="/assets/icons/favicon2.png" />
+            <link rel="icon" href="/assets/icons/favicon2.svg" type="image/svg+xml" />
+            <link rel="shortcut icon" href="/assets/icons/favicon2.svg" />
+            <link rel="apple-touch-icon" href="/assets/icons/favicon2.svg" />
 
             {/* Main content container */}
             <main className="w-full">{children}</main>

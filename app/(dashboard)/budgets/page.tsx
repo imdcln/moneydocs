@@ -482,7 +482,6 @@ export default function BudgetsPage() {
     budgetFetchAbortRef.current?.abort();
     const controller = new AbortController();
     budgetFetchAbortRef.current = controller;
-    await Promise.resolve();
     if (budgets.length === 0) {
       setLoading(true);
     }
@@ -500,17 +499,29 @@ export default function BudgetsPage() {
       }
 
       const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) {
+        throw new Error(`Failed to fetch budgets (${res.status})`);
+      }
       const data = await res.json();
+      if (controller.signal.aborted || budgetFetchAbortRef.current !== controller) {
+        return;
+      }
       const bList = data.budgets ?? [];
       setBudgets(bList);
       if (pageMode === "running" && (!selectedWalletId || selectedWalletId === "ALL")) {
         setCache("moneydocs_budgets_initial", bList, 30_000);
       }
       if (data.globalCurrency) setUserCurrency(data.globalCurrency);
-    } catch (e) {
-      if ((e as Error).name !== "AbortError") throw e;
-    } finally {
       setLoading(false);
+    } catch (e) {
+      if ((e as Error).name === "AbortError") {
+        // Superseded by a newer request — keep loading state active
+        return;
+      }
+      console.error("[budgets] fetch error:", e);
+      if (budgetFetchAbortRef.current === controller) {
+        setLoading(false);
+      }
     }
   };
 

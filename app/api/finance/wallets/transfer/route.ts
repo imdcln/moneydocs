@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await req.json();
-  const { fromWalletId, toWalletId, amount, note } = body;
+  const { fromWalletId, toWalletId, amount, note, excludeFromReport } = body;
 
   if (!fromWalletId || !toWalletId || !amount) {
     return NextResponse.json(
@@ -59,34 +59,42 @@ export async function POST(req: NextRequest) {
   }
 
   // Deduct from source and add to destination
-  await Promise.all([
+  const ops: Promise<unknown>[] = [
     Wallet.findByIdAndUpdate(fromWalletId, { $inc: { balance: -numAmount } }),
     Wallet.findByIdAndUpdate(toWalletId, { $inc: { balance: destinationAmount } }),
-    Transaction.create({
-      userId,
-      type: "EXPENSE",
-      title: note?.trim() || `Transfer to ${toWallet.name}`,
-      amount: numAmount,
-      currency: fromWallet.currency,
-      convertedAmountIDR: numAmount,
-      category: "other_expense",
-      walletId: fromWallet._id,
-      date: new Date(),
-      description: `Internal transfer to ${toWallet.name}`,
-    }),
-    Transaction.create({
-      userId,
-      type: "INCOME",
-      title: note?.trim() || `Transfer from ${fromWallet.name}`,
-      amount: destinationAmount,
-      currency: toWallet.currency,
-      convertedAmountIDR: destinationAmount,
-      category: "other_income",
-      walletId: toWallet._id,
-      date: new Date(),
-      description: `Internal transfer from ${fromWallet.name}`,
-    }),
-  ]);
+  ];
+
+  // Create transaction records unless excluded from report
+  if (!Boolean(excludeFromReport)) {
+    ops.push(
+      Transaction.create({
+        userId,
+        type: "EXPENSE",
+        title: note?.trim() || `Transfer to ${toWallet.name}`,
+        amount: numAmount,
+        currency: fromWallet.currency,
+        convertedAmountIDR: numAmount,
+        category: "other_expense",
+        walletId: fromWallet._id,
+        date: new Date(),
+        description: `Internal transfer to ${toWallet.name}`,
+      }),
+      Transaction.create({
+        userId,
+        type: "INCOME",
+        title: note?.trim() || `Transfer from ${fromWallet.name}`,
+        amount: destinationAmount,
+        currency: toWallet.currency,
+        convertedAmountIDR: destinationAmount,
+        category: "other_income",
+        walletId: toWallet._id,
+        date: new Date(),
+        description: `Internal transfer from ${fromWallet.name}`,
+      })
+    );
+  }
+
+  await Promise.all(ops);
 
   return NextResponse.json({ success: true, fromWalletId, toWalletId, amount: numAmount });
 }
