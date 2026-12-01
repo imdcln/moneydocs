@@ -404,6 +404,7 @@ export default function HomeDashboard({
             {recentTransactions.map((tx) => {
               const isExpense = tx.type === "EXPENSE";
               const isIncome = tx.type === "INCOME";
+              const isReceivable = tx.type === "RECEIVABLE";
               const displayAmt = tx.convertedAmount !== undefined ? tx.convertedAmount : tx.amount;
               const showOriginal = tx.currency !== globalCurrency;
 
@@ -431,15 +432,15 @@ export default function HomeDashboard({
                   <div className="text-right">
                     <p
                       className={`font-extrabold text-sm ${
-                        isIncome ? "text-emerald-400" : isExpense ? "text-red-400" : "text-amber-400"
+                        isIncome ? "text-emerald-400" : isExpense ? "text-red-400" : isReceivable ? "text-cyan-400" : "text-amber-400"
                       }`}
                     >
-                      {isIncome ? "+" : isExpense ? "-" : ""}
+                      {isIncome ? "+" : isExpense || isReceivable ? "-" : ""}
                       {formatMoney(displayAmt, globalCurrency)}
                     </p>
                     {showOriginal && (
                       <p className="text-[10px] text-slate-500 font-medium">
-                        {isIncome ? "+" : isExpense ? "-" : ""}
+                        {isIncome ? "+" : isExpense || isReceivable ? "-" : ""}
                         {formatMoney(tx.amount, tx.currency)}
                       </p>
                     )}

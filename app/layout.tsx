@@ -51,6 +51,11 @@ export default function RootLayout({
                 try {
                   var saved = localStorage.getItem('dclne_theme_color') || 'green';
                   document.documentElement.setAttribute('data-theme-color', saved);
+                  if (localStorage.getItem('dclne_theme_translucent') === 'true') {
+                    document.documentElement.setAttribute('data-translucent', 'true');
+                  } else {
+                    document.documentElement.removeAttribute('data-translucent');
+                  }
                 } catch (e) {}
               })();
             `,
@@ -60,6 +65,7 @@ export default function RootLayout({
       <body
         className={`${inter.variable} ${plusJakartaSans.variable} font-sans bg-[#0c0d0f] text-slate-100 antialiased min-h-screen selection:bg-[var(--color-primary-subtle)] selection:text-[var(--color-primary-light)]`}
       >
+        <div aria-hidden="true" className="translucent-ambient-bg" />
         <ThemeProvider>
           {children}
         </ThemeProvider>

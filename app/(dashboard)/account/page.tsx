@@ -17,6 +17,7 @@ import {
   Calculator,
   ShieldCheck,
   FileSpreadsheet,
+  Droplets,
 } from "lucide-react";
 import GlobalCurrencyModal from "@/components/admin/GlobalCurrencyModal";
 import ThemeColorModal from "@/components/ThemeColorModal";
@@ -62,7 +63,7 @@ export default function AccountPage() {
   const [isCurrencyModalOpen, setIsCurrencyModalOpen] = useState(false);
   const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
   const [isProfileColorModalOpen, setIsProfileColorModalOpen] = useState(false);
-  const { currentColor, resetColor } = useTheme();
+  const { currentColor, resetColor, isTranslucent } = useTheme();
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -275,14 +276,15 @@ export default function AccountPage() {
               <div className="flex items-center gap-2">
                 <p className="text-white font-semibold text-sm">Theme Color</p>
                 <span
-                  className="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider"
+                  className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider"
                   style={{
                     backgroundColor: currentColor.subtle,
                     color: currentColor.primaryLight,
                     border: `1px solid ${currentColor.border}`,
                   }}
                 >
-                  {currentColor.name}
+                  {isTranslucent && <Droplets className="w-2.5 h-2.5" />}
+                  {currentColor.id}
                 </span>
               </div>
               <p className="text-slate-400 text-xs mt-0.5 flex items-center gap-1.5">

@@ -9,12 +9,6 @@ import {
   Check,
   ChevronRight,
   Wallet as WalletIcon,
-  Landmark,
-  Smartphone,
-  TrendingUp,
-  Layers,
-  Banknote,
-  LucideIcon,
   Lock,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -22,6 +16,8 @@ import { CustomKeypadDrawer, safeEvaluateMath } from "@/components/admin/CustomK
 import { useWalletContext } from "@/hooks/useWalletContext";
 import { getCurrencyDisplayCode } from "@/lib/currency";
 import PageLoading from "@/components/ui/PageLoading";
+import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
+import { getWalletTypeConfig } from "@/lib/walletTypes";
 
 interface Wallet {
   _id: string;
@@ -31,46 +27,6 @@ interface Wallet {
   currency: string;
   isDefault?: boolean;
   excludeFromReport?: boolean;
-}
-
-const WALLET_TYPE_CONFIG: Record<
-  string,
-  { label: string; icon: LucideIcon; color: string; bgColor: string }
-> = {
-  CASH: {
-    label: "Cash",
-    icon: Banknote,
-    color: "#10b981",
-    bgColor: "#093122",
-  },
-  BANK: {
-    label: "Bank Account",
-    icon: Landmark,
-    color: "#3b82f6",
-    bgColor: "#14254f",
-  },
-  E_WALLET: {
-    label: "E-Wallet",
-    icon: Smartphone,
-    color: "#a855f7",
-    bgColor: "#291442",
-  },
-  INVESTMENT: {
-    label: "Investment",
-    icon: TrendingUp,
-    color: "#f59e0b",
-    bgColor: "#382307",
-  },
-  OTHER: {
-    label: "Other",
-    icon: Layers,
-    color: "#94a3b8",
-    bgColor: "#1f242d",
-  },
-};
-
-function getWalletIconConfig(type: string) {
-  return WALLET_TYPE_CONFIG[type] || WALLET_TYPE_CONFIG.OTHER;
 }
 
 /** Show commas for thousands */
@@ -113,7 +69,7 @@ function WalletPickerModal({
     if (items.length > 0) {
       groups.push({
         type: t,
-        label: WALLET_TYPE_CONFIG[t]?.label || t,
+        label: getWalletTypeConfig(t).label,
         items,
       });
     }
@@ -169,9 +125,6 @@ function WalletPickerModal({
               </div>
             ) : (
               groups.map((group) => {
-                const conf = getWalletIconConfig(group.type);
-                const IconComponent = conf.icon;
-
                 return (
                   <div
                     key={group.type}
@@ -179,12 +132,7 @@ function WalletPickerModal({
                   >
                     {/* Group Header */}
                     <div className="flex items-center gap-2.5 px-4 py-2.5 bg-[#121418] border-b border-white/5">
-                      <div
-                        className="w-5 h-5 rounded-md flex items-center justify-center text-xs"
-                        style={{ backgroundColor: conf.bgColor, color: conf.color }}
-                      >
-                        <IconComponent className="w-3.5 h-3.5" />
-                      </div>
+                      <WalletTypeIcon type={group.type} size="xs" />
                       <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
                         {group.label}
                       </span>
@@ -194,8 +142,6 @@ function WalletPickerModal({
                     <div className="divide-y divide-white/4">
                       {group.items.map((w) => {
                         const isSelected = w._id === selectedWalletId;
-                        const wConf = getWalletIconConfig(w.type || "CASH");
-                        const WIcon = wConf.icon;
 
                         return (
                           <button
@@ -212,16 +158,7 @@ function WalletPickerModal({
                             }`}
                           >
                             <div className="flex items-center gap-3">
-                              <div
-                                className="w-10 h-10 rounded-full flex items-center justify-center shadow-sm"
-                                style={{
-                                  backgroundColor: wConf.bgColor,
-                                  color: wConf.color,
-                                  border: `1.5px solid ${wConf.color}40`,
-                                }}
-                              >
-                                <WIcon className="w-5 h-5" />
-                              </div>
+                              <WalletTypeIcon type={w.type || "CASH"} size="lg" />
                               <div>
                                 <p className="text-sm font-bold text-white">{w.name}</p>
                                 <p className="text-xs text-slate-400 mt-0.5">
@@ -421,8 +358,7 @@ function AdjustBalanceContent() {
   }
 
   const selectedWallet = wallets.find((w) => w._id === selectedWalletId);
-  const walletTypeConf = getWalletIconConfig(selectedWallet?.type || "CASH");
-  const WalletTypeIcon = walletTypeConf.icon;
+  const walletTypeConf = getWalletTypeConfig(selectedWallet?.type || "CASH");
 
   return (
     <div className="min-h-[100dvh] text-white px-4 pt-3 pb-safe max-w-lg mx-auto flex flex-col">
@@ -459,16 +395,11 @@ function AdjustBalanceContent() {
             onClick={() => setIsWalletPickerOpen(true)}
             className="flex items-center gap-3.5 w-full text-left cursor-pointer group"
           >
-            <div
-              className="w-11 h-11 rounded-full flex items-center justify-center shadow-md transition-transform group-hover:scale-105"
-              style={{
-                backgroundColor: walletTypeConf.bgColor,
-                color: walletTypeConf.color,
-                border: `1.5px solid ${walletTypeConf.color}40`,
-              }}
-            >
-              <WalletTypeIcon className="w-5 h-5" />
-            </div>
+            <WalletTypeIcon
+              type={selectedWallet?.type || "CASH"}
+              size="xl"
+              className="transition-transform group-hover:scale-105"
+            />
 
             <div className="flex-1 min-w-0">
               <span className="text-white text-base font-bold truncate block">

@@ -52,7 +52,7 @@ export default async function DashboardLayout({
     <WalletProvider>
       <AdminModalProvider>
         <ToastProvider>
-          <div className="min-h-screen bg-[#0c0d10] text-slate-100">
+          <div className="dashboard-shell min-h-screen bg-[#0c0d10] text-slate-100">
             {/* Real-time active session watcher: kicks out disconnected devices immediately */}
             <SessionDeviceWatcher />
 

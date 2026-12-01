@@ -1,0 +1,57 @@
+appId: com.moneydocs.app
+productName: Money Docs
+copyright: Copyright © 2024 Money Docs
+
+# Where electron-builder looks for the Electron entry point
+directories:
+  output: dist-electron
+  buildResources: electron/assets
+
+# Files to include in the package
+files:
+  - electron/**/*
+  - "!**/.next/**"
+  - "!**/node_modules/**"
+  - "!**/src/**"
+
+# Extra files copied into the packaged app's resources folder
+# These come from the Next.js standalone output
+extraResources:
+  - from: .next/standalone
+    to: app
+    filter:
+      - "**/*"
+  - from: .next/static
+    to: app/.next/static
+    filter:
+      - "**/*"
+  - from: public
+    to: app/public
+    filter:
+      - "**/*"
+
+# Main entry point
+# electron-builder sets this in the generated package.json automatically,
+# but we also set it here for clarity
+# main: electron/main.js   ← set in package.json
+
+# Windows build
+# Using 'portable' avoids the NSIS installer's Wine dependency issue on Windows.
+# Users just run Money Docs.exe directly — no installation needed.
+win:
+  target:
+    - target: portable
+      arch:
+        - x64
+
+# macOS (optional — remove if Windows-only)
+mac:
+  target: dmg
+  # icon: electron/assets/icon.icns
+  category: public.app-category.finance
+
+# Linux (optional)
+linux:
+  target: AppImage
+  # icon: electron/assets/icon.png
+  category: Finance

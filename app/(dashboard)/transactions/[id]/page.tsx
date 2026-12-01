@@ -78,7 +78,7 @@ interface DebtPayment {
 
 interface Transaction {
   _id: string;
-  type: "EXPENSE" | "INCOME" | "DEBT";
+  type: "EXPENSE" | "INCOME" | "DEBT" | "RECEIVABLE";
   title: string;
   amount: number;
   currency: string;
@@ -397,8 +397,16 @@ export default function TransactionDetailPage({
       if (res.ok) {
         const data = await res.json();
         setTransaction(data.transaction);
+        const isReceivableTx = transaction.type === "RECEIVABLE";
         const isLoan = isLoanCategory(transaction.category, transaction.subCategory);
-        toast(isLoan ? "Loan return recorded successfully" : "Debt payment recorded successfully", "success");
+        toast(
+          isReceivableTx
+            ? "Repayment collected into wallet"
+            : isLoan
+            ? "Loan return recorded successfully"
+            : "Debt payment recorded successfully",
+          "success"
+        );
         setIsPaymentModalOpen(false);
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("transaction-added"));
@@ -406,7 +414,10 @@ export default function TransactionDetailPage({
 
         const updatedRepaid = Number(data.transaction?.debtRepaidAmount) || 0;
         const remaining = Math.max(0, (data.transaction?.amount || 0) - updatedRepaid);
-        const isNowFullyPaid = !isLoan && (remaining <= 0 || data.transaction?.debtStatus === "PAID");
+        const isNowFullyPaid =
+          !isReceivableTx &&
+          !isLoan &&
+          (remaining <= 0 || data.transaction?.debtStatus === "PAID");
         if (isNowFullyPaid) {
           setTimeout(() => {
             setIsConvertModalOpen(true);
@@ -809,16 +820,18 @@ export default function TransactionDetailPage({
 
   const isExpense = transaction.type === "EXPENSE";
   const isIncome = transaction.type === "INCOME";
+  const isReceivable = transaction.type === "RECEIVABLE";
   const isDebtOrLoan = transaction.type === "DEBT";
+  const isDebtLoanOrReceivable = isDebtOrLoan || isReceivable;
   const isLoan = isDebtOrLoan && isLoanCategory(transaction.category, transaction.subCategory);
   const isDebt = isDebtOrLoan && !isLoan;
 
   const repaidAmount = Number(transaction.debtRepaidAmount) || 0;
   const remainingDebt = Math.max(0, transaction.amount - repaidAmount);
-  const isFullyPaid = isDebtOrLoan && (repaidAmount >= transaction.amount || transaction.debtStatus === "PAID");
+  const isFullyPaid = isDebtLoanOrReceivable && (repaidAmount >= transaction.amount || transaction.debtStatus === "PAID");
   const progressPercent = transaction.amount > 0 ? Math.min(100, Math.round((repaidAmount / transaction.amount) * 100)) : 0;
 
-  const partyName = transaction.debtParty || (transaction.withPeople?.[0]) || (isLoan ? "Lender" : "Creditor");
+  const partyName = transaction.debtParty || (transaction.withPeople?.[0]) || (isReceivable ? "Borrower" : isLoan ? "Lender" : "Creditor");
   const partyInitial = (partyName.trim()[0] || "S").toUpperCase();
 
   return (
@@ -1102,18 +1115,24 @@ export default function TransactionDetailPage({
             </div>
           )}
 
-          {/* ── Debt / Loan Progress Bar & Action Button ─────────────────────── */}
-          {isDebtOrLoan && (
+          {/* ── Debt / Loan / Receivable Progress Bar & Action Button ──────── */}
+          {isDebtLoanOrReceivable && (
             <div className="pt-2 pb-1 space-y-3 border-t border-white/6">
               {/* Progress Card */}
               <div className="bg-[#17181f] border border-white/8 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-1.5 font-bold text-slate-300">
-                    <span>{isLoan ? "Loan Return Progress" : "Debt Repayment Progress"}</span>
+                    <span>
+                      {isReceivable
+                        ? "Collection Progress"
+                        : isLoan
+                        ? "Loan Return Progress"
+                        : "Debt Repayment Progress"}
+                    </span>
                     {isFullyPaid && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--color-primary-subtle)] text-[var(--color-primary-light)] border border-[var(--color-primary-border)]">
                         <Check className="w-3 h-3" />
-                        <span>{isLoan ? "Fully Returned" : "Fully Paid"}</span>
+                        <span>{isReceivable ? "Settled" : isLoan ? "Fully Returned" : "Fully Paid"}</span>
                       </span>
                     )}
                   </div>
@@ -1142,7 +1161,7 @@ export default function TransactionDetailPage({
                 {/* Stats Below Bar */}
                 <div className="flex items-center justify-between text-[11px] text-slate-400 pt-0.5">
                   <span>
-                    {isLoan ? "Returned: " : "Paid: "}
+                    {isReceivable ? "Collected: " : isLoan ? "Returned: " : "Paid: "}
                     <strong className="text-white font-semibold">
                       {formatMoney(repaidAmount, transaction.currency)}
                     </strong>
@@ -1183,7 +1202,7 @@ export default function TransactionDetailPage({
                 </div>
               )}
 
-              {/* Action Button: "Pay Debt" or "Return Money" */}
+              {/* Action Button: "Collect / Mark Repaid", "Pay Debt", or "Return Money" */}
               {canUpdateTx && (
               <button
                 type="button"
@@ -1191,12 +1210,19 @@ export default function TransactionDetailPage({
                 className={`w-full py-3.5 px-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg active:scale-[0.99] ${
                   isFullyPaid
                     ? "bg-white/10 hover:bg-white/15 text-slate-200 border border-white/10"
+                    : isReceivable
+                    ? "bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-cyan-900/30"
                     : isLoan
                     ? "bg-gradient-to-r from-amber-600 to-amber-500 hover:brightness-110 text-white shadow-amber-900/30"
                     : "bg-[var(--color-primary)] hover:brightness-110 text-white shadow-[var(--color-primary-glow)]"
                 }`}
               >
-                {isLoan ? (
+                {isReceivable ? (
+                  <>
+                    <HandCoins className="w-4 h-4" />
+                    <span>{isFullyPaid ? "Collect More" : "Collect / Mark Repaid"}</span>
+                  </>
+                ) : isLoan ? (
                   <>
                     <HandCoins className="w-4 h-4" />
                     <span>{isFullyPaid ? "Return More Money" : "Return Money"}</span>
@@ -1213,11 +1239,11 @@ export default function TransactionDetailPage({
           )}
 
           {/* ── Payment History Section ───────────────────────────────────────── */}
-          {isDebtOrLoan && (
+          {isDebtLoanOrReceivable && (
             <div className="pt-1 pb-4 space-y-3">
               <div className="flex items-center justify-between border-t border-white/6 pt-4">
                 <h3 className="text-white text-sm font-bold flex items-center gap-2">
-                  <span>{isLoan ? "Loan Return History" : "Payment History"}</span>
+                  <span>{isReceivable ? "Collection History" : isLoan ? "Loan Return History" : "Payment History"}</span>
                   <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-slate-400">
                     {(transaction.debtPayments || []).length}
                   </span>
@@ -1226,7 +1252,7 @@ export default function TransactionDetailPage({
 
               {!transaction.debtPayments || transaction.debtPayments.length === 0 ? (
                 <div className="p-4 rounded-2xl bg-[#141519] border border-white/6 text-center text-xs text-slate-500">
-                  No payments recorded yet. Tap &ldquo;{isLoan ? "Return Money" : "Pay Debt"}&rdquo; above to log your payment.
+                  No {isReceivable ? "collections" : "payments"} recorded yet. Tap &ldquo;{isReceivable ? "Collect / Mark Repaid" : isLoan ? "Return Money" : "Pay Debt"}&rdquo; above to log it.
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -1249,14 +1275,14 @@ export default function TransactionDetailPage({
                           </div>
                           <div className="min-w-0">
                             <p className="text-white text-sm font-semibold truncate">
-                              {payment.note || (isLoan ? "Loan return" : "Debt payment")}
+                              {payment.note || (isReceivable ? "Repayment collected" : isLoan ? "Loan return" : "Debt payment")}
                             </p>
                             <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5 flex-wrap">
                               <span>{formattedDate}</span>
                               {payment.walletName && (
                                 <>
                                   <span>•</span>
-                                  <span className="text-slate-300">from {payment.walletName}</span>
+                                  <span className="text-slate-300">{isReceivable ? "to" : "from"} {payment.walletName}</span>
                                 </>
                               )}
                             </div>
@@ -2117,7 +2143,7 @@ export default function TransactionDetailPage({
                       <X className="w-6 h-6" />
                     </button>
                     <h2 className="text-white text-lg font-bold">
-                      {isLoan ? "Return Money" : "Pay Debt"}
+                      {isReceivable ? "Collect / Mark Repaid" : isLoan ? "Return Money" : "Pay Debt"}
                     </h2>
                   </div>
 
@@ -2141,7 +2167,7 @@ export default function TransactionDetailPage({
                       <div className="min-w-0">
                         <p className="text-white font-bold text-sm truncate">{partyName}</p>
                         <p className="text-[11px] text-slate-400">
-                          {isLoan ? "Lender" : "Creditor"}
+                          {isReceivable ? "Borrower" : isLoan ? "Lender" : "Creditor"}
                         </p>
                       </div>
                     </div>
@@ -2159,7 +2185,7 @@ export default function TransactionDetailPage({
                   {/* PAID FROM / RETURN FROM section */}
                   <div className="space-y-2">
                     <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1">
-                      {isLoan ? "Return From" : "Paid From"}
+                      {isReceivable ? "Deposit Into" : isLoan ? "Return From" : "Paid From"}
                     </p>
 
                     <div className="relative" ref={payWalletDropdownRef}>

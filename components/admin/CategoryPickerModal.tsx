@@ -9,7 +9,7 @@ import CategoryIcon from "@/components/ui/CategoryIcon";
 interface CategoryPickerModalProps {
   isOpen: boolean;
   onClose: () => void;
-  type: "EXPENSE" | "INCOME" | "DEBT";
+  type: "EXPENSE" | "INCOME" | "DEBT" | "RECEIVABLE";
   selectedCategory: string;
   selectedSubCategory?: string;
   onSelect: (categoryId: string, subCategoryId?: string) => void;
@@ -30,6 +30,7 @@ export default function CategoryPickerModal({
     shopping: true,
     debt: true,
     loan: true,
+    receivable: true,
   });
 
   const relevantCategories = CATEGORIES_TREE.filter((c) => c.type === type);
@@ -71,7 +72,7 @@ export default function CategoryPickerModal({
             </button>
             <h2 className="text-base font-bold text-white">Select Category</h2>
             <div className="ml-auto text-xs px-2.5 py-1 rounded-full bg-white/5 text-slate-400 font-medium">
-              {type === "EXPENSE" ? "Expense" : type === "INCOME" ? "Income" : "Debt"}
+              {type === "EXPENSE" ? "Expense" : type === "INCOME" ? "Income" : type === "RECEIVABLE" ? "Receivable" : "Debt/Loan"}
             </div>
           </div>
 

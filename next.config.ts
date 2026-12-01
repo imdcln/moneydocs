@@ -1,10 +1,15 @@
 import type { NextConfig } from "next";
 
+// In Electron, the app renders inside a BrowserWindow (which is effectively
+// a frame). X-Frame-Options: DENY would block that, so we skip it when
+// running in the desktop context. For the web deployment it stays DENY.
+const IS_ELECTRON = process.env.ELECTRON === '1';
+
 const securityHeaders = [
-  {
+  ...(!IS_ELECTRON ? [{
     key: "X-Frame-Options",
     value: "DENY",
-  },
+  }] : []),
   {
     key: "X-Content-Type-Options",
     value: "nosniff",
@@ -34,7 +39,8 @@ const securityHeaders = [
       "img-src 'self' data: blob: https:",
       "font-src 'self' data: https://fonts.gstatic.com",
       "connect-src 'self' https: wss:",
-      "frame-ancestors 'none'",
+      // Allow Electron BrowserWindow to render the app when running as desktop
+      IS_ELECTRON ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
     ].join("; "),
@@ -42,6 +48,11 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Produce a self-contained server bundle for the Electron desktop build.
+  // Only enable during production builds — enabling in dev causes the file watcher
+  // to pick up .next/standalone writes and loop-recompile indefinitely.
+  ...(process.env.NODE_ENV === 'production' ? { output: 'standalone' as const } : {}),
+
   async redirects() {
     return [
       {

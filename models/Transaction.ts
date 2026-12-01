@@ -1,7 +1,7 @@
 import mongoose, { Schema, Document, Model, Types } from "mongoose";
 import "./Wallet";
 
-export type TransactionType = "EXPENSE" | "INCOME" | "DEBT";
+export type TransactionType = "EXPENSE" | "INCOME" | "DEBT" | "RECEIVABLE";
 export type DebtStatus = "UNPAID" | "PARTIAL" | "PAID";
 
 export interface IDebtPayment {
@@ -52,7 +52,7 @@ const TransactionSchema = new Schema<ITransaction>(
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
     type: {
       type: String,
-      enum: ["EXPENSE", "INCOME", "DEBT"],
+      enum: ["EXPENSE", "INCOME", "DEBT", "RECEIVABLE"],
       required: true,
     },
     title: { type: String, required: true, trim: true },

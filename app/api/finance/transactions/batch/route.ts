@@ -16,7 +16,7 @@ import { notifyWalletTransactionActivity } from "@/lib/walletNotifications";
 import { getUserWalletPermissions } from "@/lib/walletPermissions";
 
 interface BatchItem {
-  type: "EXPENSE" | "INCOME" | "DEBT";
+  type: "EXPENSE" | "INCOME" | "DEBT" | "RECEIVABLE";
   title: string;
   amount: number;
   currency: string;
@@ -166,7 +166,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    if (!["EXPENSE", "INCOME", "DEBT"].includes(item.type)) {
+    if (!["EXPENSE", "INCOME", "DEBT", "RECEIVABLE"].includes(item.type)) {
       return NextResponse.json({ error: `Item ${i + 1} has invalid type` }, { status: 400 });
     }
     const numAmt = Number(item.amount);
@@ -307,7 +307,7 @@ export async function POST(req: NextRequest) {
       const delta =
         item.type === "INCOME" || (item.type === "DEBT" && isLoan)
           ? amountInWalletCurrency
-          : item.type === "EXPENSE"
+          : item.type === "EXPENSE" || item.type === "RECEIVABLE"
           ? -amountInWalletCurrency
           : 0;
       totalDelta += delta;

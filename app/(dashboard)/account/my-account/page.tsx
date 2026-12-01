@@ -22,6 +22,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Mail,
+  Droplets,
 } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import ThemeColorModal from "@/components/ThemeColorModal";
@@ -161,7 +162,7 @@ export default function MyAccountPage() {
   const [showVerifyModal, setShowVerifyModal] = useState(false);
   const [removeDeviceConfirm, setRemoveDeviceConfirm] = useState<string | null>(null);
   const [showThemeModal, setShowThemeModal] = useState(false);
-  const { currentColor, resetColor } = useTheme();
+  const { currentColor, resetColor, isTranslucent } = useTheme();
 
   // Verification state
   const [verifyDigits, setVerifyDigits] = useState<string[]>(Array(6).fill(""));
@@ -820,13 +821,26 @@ export default function MyAccountPage() {
                   <Palette className="w-4 h-4" />
                 </div>
                 <div>
-                  <span className="text-white font-medium text-sm">Theme color</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-white font-medium text-sm">Theme color</span>
+                    <span
+                      className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider"
+                      style={{
+                        backgroundColor: currentColor.subtle,
+                        color: currentColor.primaryLight,
+                        border: `1px solid ${currentColor.border}`,
+                      }}
+                    >
+                      {isTranslucent && <Droplets className="w-2.5 h-2.5" />}
+                      {currentColor.id}
+                    </span>
+                  </div>
                   <p className="text-slate-400 text-[11px] flex items-center gap-1.5 mt-0.5">
                     <span
                       className="w-2 h-2 rounded-full inline-block"
                       style={{ backgroundColor: currentColor.primary }}
                     />
-                    <span>{currentColor.name}</span>
+                    <span className="capitalize">{currentColor.id}</span>
                   </p>
                 </div>
               </div>

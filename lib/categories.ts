@@ -9,7 +9,7 @@ export interface SubCategory {
 export interface ParentCategory {
   id: string;
   name: string;
-  type: "EXPENSE" | "INCOME" | "DEBT";
+  type: "EXPENSE" | "INCOME" | "DEBT" | "RECEIVABLE";
   iconName: string;
   color: string;
   bgColor: string;
@@ -280,6 +280,23 @@ export const CATEGORIES_TREE: ParentCategory[] = [
       { id: "friends_family_loan", name: "Friend/Family Loan", iconName: "Users" },
       { id: "bank_loan", name: "Bank Loan", iconName: "Landmark" },
       { id: "loan_others", name: "Others", iconName: "MoreHorizontal" },
+    ],
+  },
+
+  // ── RECEIVABLE CATEGORIES ─────────────────────────────────────────────────
+  {
+    id: "receivable",
+    name: "Receivable",
+    type: "RECEIVABLE",
+    iconName: "HandCoins",
+    color: "#06b6d4",
+    bgColor: "#0c2d38",
+    badgeBorder: "rgba(6, 182, 212, 0.3)",
+    children: [
+      { id: "friend_family_receivable", name: "Friend / Family", iconName: "Users" },
+      { id: "reimbursement", name: "Reimbursement", iconName: "Receipt" },
+      { id: "business_receivable", name: "Business / Client", iconName: "Briefcase" },
+      { id: "receivable_others", name: "Others", iconName: "MoreHorizontal" },
     ],
   },
 ];

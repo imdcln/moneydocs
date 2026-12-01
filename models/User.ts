@@ -9,11 +9,13 @@ export interface IUserDevice {
 }
 
 export interface IPushSubscription {
+  type?: "web" | "fcm";
   endpoint: string;
-  keys: {
+  keys?: {
     p256dh: string;
     auth: string;
   };
+  fcmToken?: string;
   deviceId?: string;
   userAgent?: string;
   createdAt?: Date;
@@ -73,11 +75,13 @@ const UserSchema = new Schema<IUser>(
     ],
     pushSubscriptions: [
       {
+        type: { type: String, enum: ["web", "fcm"], default: "web" },
         endpoint: { type: String, required: true },
         keys: {
-          p256dh: { type: String, required: true },
-          auth: { type: String, required: true },
+          p256dh: { type: String },
+          auth: { type: String },
         },
+        fcmToken: { type: String },
         deviceId: { type: String },
         userAgent: { type: String },
         createdAt: { type: Date, default: Date.now },

@@ -10,7 +10,7 @@ import { getCategoryDisplayName, isLoanCategory } from "@/lib/categories";
 export interface ExportTransactionRow {
   _id: string;
   date: Date;
-  type: "EXPENSE" | "INCOME" | "DEBT";
+  type: "EXPENSE" | "INCOME" | "DEBT" | "RECEIVABLE";
   title: string;
   category: string;
   subCategory?: string;
@@ -53,7 +53,7 @@ export function getCurrencyNumFmt(currencyCode: string): string {
 
 export function computeTransactionCashflowContribution(
   tx: {
-    type: "EXPENSE" | "INCOME" | "DEBT";
+    type: "EXPENSE" | "INCOME" | "DEBT" | "RECEIVABLE";
     amount: number;
     currency: string;
     category: string;
@@ -76,6 +76,18 @@ export function computeTransactionCashflowContribution(
   }
   if (tx.type === "EXPENSE") {
     return { inflow: 0, outflow: toTarget(safeAmount, txCurrency) };
+  }
+  if (tx.type === "RECEIVABLE") {
+    let inf = 0;
+    const out = toTarget(safeAmount, txCurrency);
+    if (tx.debtPayments && tx.debtPayments.length > 0) {
+      for (const p of tx.debtPayments) {
+        inf += toTarget(Number(p.amount) || 0, p.currency || txCurrency);
+      }
+    } else if ((Number(tx.debtRepaidAmount) || 0) > 0) {
+      inf += toTarget(Number(tx.debtRepaidAmount) || 0, txCurrency);
+    }
+    return { inflow: inf, outflow: out };
   }
 
   // DEBT

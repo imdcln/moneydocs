@@ -204,3 +204,297 @@ body {
 .animate-slide-up {
   animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+/* ==========================================================================
+   Composable Translucent (Frosted Glass / Glassmorphism) Appearance Modifier
+   Layers cleanly on top of any [data-theme-color] palette.
+   ========================================================================== */
+
+.translucent-ambient-bg {
+  display: none;
+}
+
+[data-translucent="true"] {
+  --glass-surface-card: rgba(12, 16, 24, 0.34);
+  --glass-surface-card-gradient: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(12, 16, 24, 0.34) 55%,
+    rgba(255, 255, 255, 0.025) 100%
+  );
+  --glass-surface-nested: rgba(255, 255, 255, 0.055);
+  --glass-surface-nested-hover: rgba(255, 255, 255, 0.095);
+  --glass-surface-input: rgba(255, 255, 255, 0.08);
+  --glass-surface-nav: rgba(10, 13, 20, 0.56);
+  --glass-surface-modal: rgba(12, 16, 24, 0.68);
+  --glass-border-subtle: rgba(255, 255, 255, 0.22);
+  --glass-border-elevated: rgba(255, 255, 255, 0.3);
+  --glass-shadow-card:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 16px 38px -14px rgba(0, 0, 0, 0.72);
+  --glass-shadow-modal:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.1),
+    0 24px 64px -12px rgba(0, 0, 0, 0.85);
+}
+
+[data-translucent="true"] body,
+[data-translucent="true"] .dashboard-shell {
+  background-color: transparent;
+}
+
+/* Deep dark moody canvas with subtle theme-tinted ambient depth */
+[data-translucent="true"] .translucent-ambient-bg {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  background-color: #06080d;
+  background-image:
+    radial-gradient(
+      55% 45% at 15% 10%,
+      color-mix(in oklab, var(--color-primary) 13%, transparent) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      50% 45% at 85% 85%,
+      color-mix(in oklab, var(--color-primary-dark) 12%, transparent) 0%,
+      transparent 72%
+    );
+}
+
+/* Elevation 1: Base Cards & Panels (sheer glassmorphism with crisp specular rim) */
+[data-translucent="true"] .money-card,
+[data-translucent="true"] .bg-\[\#141519\],
+[data-translucent="true"] .bg-\[\#16171b\],
+[data-translucent="true"] .bg-\[\#17181c\],
+[data-translucent="true"] .bg-\[\#16181e\],
+[data-translucent="true"] .bg-\[\#171920\],
+[data-translucent="true"] .bg-\[\#181920\],
+[data-translucent="true"] .bg-\[\#14161b\],
+[data-translucent="true"] .bg-\[\#131418\],
+[data-translucent="true"] .bg-\[\#131519\],
+[data-translucent="true"] .bg-\[\#16181d\],
+[data-translucent="true"] .bg-\[\#161820\],
+[data-translucent="true"] .bg-\[\#111216\],
+[data-translucent="true"] .bg-\[\#111318\] {
+  background-color: var(--glass-surface-card);
+  background-image: var(--glass-surface-card-gradient);
+  -webkit-backdrop-filter: blur(12px) saturate(145%);
+  backdrop-filter: blur(12px) saturate(145%);
+  border-color: var(--glass-border-subtle);
+  box-shadow: var(--glass-shadow-card);
+}
+
+[data-translucent="true"] .money-card:hover {
+  border-color: var(--glass-border-elevated);
+}
+
+/* Elevation 2: Nested Surfaces, List Rows & Inputs (No stacked blur) */
+[data-translucent="true"] .bg-\[\#1b1c22\],
+[data-translucent="true"] .bg-\[\#1b1d24\],
+[data-translucent="true"] .bg-\[\#1a1c22\],
+[data-translucent="true"] .bg-\[\#1a1c23\],
+[data-translucent="true"] .bg-\[\#1a1c24\],
+[data-translucent="true"] .bg-\[\#1b1c21\],
+[data-translucent="true"] .bg-\[\#1c1e26\],
+[data-translucent="true"] .bg-\[\#1e2027\],
+[data-translucent="true"] .bg-\[\#181a22\] {
+  background-color: var(--glass-surface-nested);
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+[data-translucent="true"] .bg-\[\#20222a\],
+[data-translucent="true"] .bg-\[\#22242b\],
+[data-translucent="true"] .bg-\[\#252830\],
+[data-translucent="true"] .bg-\[\#26282f\],
+[data-translucent="true"] .bg-\[\#282a32\] {
+  background-color: var(--glass-surface-input);
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+/* Prevent nested cards inside another glass card or modal from stacking blur */
+[data-translucent="true"] .money-card .money-card,
+[data-translucent="true"] .money-card .bg-\[\#16171b\],
+[data-translucent="true"] .money-card .bg-\[\#141519\],
+[data-translucent="true"] .fixed .bg-\[\#16171b\] .bg-\[\#16171b\],
+[data-translucent="true"] .fixed .bg-\[\#13151b\] .bg-\[\#171920\],
+[data-translucent="true"] .fixed .bg-\[\#16181e\] .bg-\[\#181a22\] {
+  background-color: var(--glass-surface-nested);
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+/* Elevation 3: Sticky Navigation Bars & Headers */
+[data-translucent="true"] #bottom-nav,
+[data-translucent="true"] header.sticky,
+[data-translucent="true"] .sticky.top-0 {
+  background-color: var(--glass-surface-nav);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(10, 13, 20, 0.56) 100%
+  );
+  -webkit-backdrop-filter: blur(16px) saturate(165%);
+  backdrop-filter: blur(16px) saturate(165%);
+  border-color: var(--glass-border-elevated);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 -8px 28px -8px rgba(0, 0, 0, 0.55);
+}
+
+[data-translucent="true"] #bottom-nav .border-\[\#0c0d10\] {
+  border-color: rgba(8, 11, 18, 0.85);
+}
+
+/* Elevation 4: Modals, Drawers, Sheets & Dropdowns */
+[data-translucent="true"] .fixed .bg-\[\#13151b\],
+[data-translucent="true"] .fixed .bg-\[\#16181e\],
+[data-translucent="true"] .fixed .bg-\[\#18191f\],
+[data-translucent="true"] .fixed .bg-\[\#141519\],
+[data-translucent="true"] .fixed .bg-\[\#1a1c23\],
+[data-translucent="true"] .fixed .bg-\[\#111216\],
+[data-translucent="true"] .fixed .bg-\[\#111318\],
+[data-translucent="true"] .fixed .bg-\[\#0e1014\],
+[data-translucent="true"] .fixed.bg-\[\#0c0d10\],
+[data-translucent="true"] .fixed.bg-\[\#0e1014\],
+[data-translucent="true"] .fixed.bg-\[\#111216\],
+[data-translucent="true"] .fixed.bg-\[\#18191f\] {
+  background-color: var(--glass-surface-modal);
+  background-image: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.09) 0%,
+    rgba(12, 16, 24, 0.68) 60%,
+    rgba(255, 255, 255, 0.03) 100%
+  );
+  -webkit-backdrop-filter: blur(20px) saturate(175%);
+  backdrop-filter: blur(20px) saturate(175%);
+  border-color: var(--glass-border-elevated);
+  box-shadow: var(--glass-shadow-modal);
+}
+
+/* Elevation 5: Floating dropdown popups / context menus (strongest blur — above all surfaces) */
+/* Use .glass-popup on any absolute/fixed small dropdown that floats above page content */
+[data-translucent="true"] .glass-popup {
+  background-color: rgba(8, 11, 18, 0.74);
+  background-image: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(8, 11, 18, 0.74) 60%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  backdrop-filter: blur(28px) saturate(190%);
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 24px 60px -8px rgba(0, 0, 0, 0.82),
+    0 0 0 0.5px rgba(255, 255, 255, 0.10);
+}
+
+/* Row hover / active inside glass-popup — keep surface opaque enough for readability */
+[data-translucent="true"] .glass-popup button:hover,
+[data-translucent="true"] .glass-popup a:hover {
+  background-color: rgba(255, 255, 255, 0.07) !important;
+}
+
+/* Dividers inside glass-popup */
+[data-translucent="true"] .glass-popup .divide-y > * + * {
+  border-top-color: rgba(255, 255, 255, 0.10);
+}
+
+/* Crisp, tactile glass press feedback (no floating bubbles) */
+[data-translucent="true"] button,
+[data-translucent="true"] a,
+[data-translucent="true"] [role="button"],
+[data-translucent="true"] .money-card.cursor-pointer {
+  transition:
+    transform 150ms cubic-bezier(0.25, 1, 0.5, 1),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+[data-translucent="true"] button:active,
+[data-translucent="true"] a:active,
+[data-translucent="true"] [role="button"]:active,
+[data-translucent="true"] .money-card.cursor-pointer:active {
+  transform: scale(0.975);
+  filter: brightness(1.08);
+}
+
+/* Footer nav sliding & draggable glass emphasis pill */
+.bottom-nav-pill {
+  background: rgba(255, 255, 255, 0.075);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+[data-translucent="true"] .bottom-nav-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.12) 0%,
+    color-mix(in oklab, var(--color-primary) 16%, rgba(255, 255, 255, 0.05)) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(10px) saturate(145%);
+  backdrop-filter: blur(10px) saturate(145%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 2px 12px -2px color-mix(in oklab, var(--color-primary) 22%, transparent);
+}
+
+/* Clean opaque fallback when backdrop-filter is unsupported or reduced transparency is preferred */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-translucent="true"] {
+    --glass-surface-card: color-mix(in oklab, #13161e 92%, var(--color-primary));
+    --glass-surface-card-hover: color-mix(in oklab, #181c26 90%, var(--color-primary));
+    --glass-surface-nested: #1b1e28;
+    --glass-surface-nested-hover: #212532;
+    --glass-surface-input: #222634;
+    --glass-surface-nav: color-mix(in oklab, #101219 92%, var(--color-primary));
+    --glass-surface-modal: color-mix(in oklab, #151822 92%, var(--color-primary));
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-translucent="true"] {
+    --glass-surface-card: color-mix(in oklab, #13161e 92%, var(--color-primary));
+    --glass-surface-card-hover: color-mix(in oklab, #181c26 90%, var(--color-primary));
+    --glass-surface-nested: #1b1e28;
+    --glass-surface-nested-hover: #212532;
+    --glass-surface-input: #222634;
+    --glass-surface-nav: color-mix(in oklab, #101219 92%, var(--color-primary));
+    --glass-surface-modal: color-mix(in oklab, #151822 92%, var(--color-primary));
+  }
+
+  [data-translucent="true"] * {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  [data-translucent="true"] .translucent-ambient-bg {
+    display: none;
+  }
+
+  [data-translucent="true"] .money-card,
+  [data-translucent="true"] #bottom-nav {
+    background-color: Canvas;
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+}
