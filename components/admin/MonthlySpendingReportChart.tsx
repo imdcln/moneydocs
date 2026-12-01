@@ -80,6 +80,7 @@ function SpendingReportView({
   globalCurrency: string;
   month: number;
 }) {
+  const [showSpendingHelp, setShowSpendingHelp] = useState(false);
   const getAmt = (tx: Transaction) =>
     tx.convertedToGlobal ?? tx.convertedAmountIDR ?? tx.amount ?? 0;
 
@@ -403,15 +404,32 @@ function SpendingReportView({
       )}
 
       {/* Legend */}
-      <div className="flex items-center gap-4 text-xs px-0.5">
-        <div className="flex items-center gap-1.5">
-          <span className="inline-block w-2.5 h-1.5 rounded-full bg-red-500" />
-          <span className="text-slate-300 font-medium">This month</span>
+      <div className="space-y-1.5 text-xs px-0.5">
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-1.5">
+            <span className="inline-block w-2.5 h-1.5 rounded-full bg-red-500" />
+            <span className="text-slate-300 font-medium">This month</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="inline-block w-2.5 h-1 rounded-full bg-slate-600" />
+            <span className="text-slate-400 font-medium">Prev month</span>
+            <button
+              type="button"
+              onClick={() => setShowSpendingHelp((v) => !v)}
+              className="hover:text-slate-200 transition-colors text-slate-500"
+              aria-label="Explain spending report"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-1.5">
-          <span className="inline-block w-2.5 h-1 rounded-full bg-slate-600" />
-          <span className="text-slate-400 font-medium">Prev month</span>
-        </div>
+        {showSpendingHelp && (
+          <div className="p-2.5 rounded-xl bg-[#1a1c24] border border-white/10 text-[11px] text-slate-300 leading-relaxed animate-fade-in">
+            <p className="font-semibold text-white mb-1">🗂️ Spending Report</p>
+            <p>Breaks down your expenses by <span className="text-red-400 font-semibold">category</span> for this month. The red bar shows this month&apos;s total; the thinner grey bar shows last month&apos;s total for the same category.</p>
+            <p className="mt-1.5 text-slate-400">Trending arrows (↑ red = more spent, ↓ green = less spent) show how each category changed vs. last month. Tap a category to see its sub-categories.</p>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -430,6 +448,7 @@ export default function MonthlySpendingReportChart({
   // slideDir: 1 = going right (trending→spending), -1 = going left (spending→trending)
   const [slideDir, setSlideDir] = useState<1 | -1>(1);
   const [isAnimating, setIsAnimating] = useState(false);
+  const [showTrendingHelp, setShowTrendingHelp] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Ref for the spending-report scrollable div — used for native wheel interception
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -695,7 +714,7 @@ export default function MonthlySpendingReportChart({
             </div>
 
             {/* Chart Legend */}
-            <div className="flex items-center justify-between text-xs pt-1 px-1">
+            <div className="text-xs pt-1 px-1 space-y-1.5">
               <div className="flex items-center gap-4">
                 <div className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
@@ -706,9 +725,23 @@ export default function MonthlySpendingReportChart({
                   <span className="text-slate-400 font-medium">
                     Previous month
                   </span>
-                  <HelpCircle className="w-3.5 h-3.5 text-slate-500" />
+                  <button
+                    type="button"
+                    onClick={() => setShowTrendingHelp((v) => !v)}
+                    className="hover:text-slate-200 transition-colors text-slate-500"
+                    aria-label="Explain trending report"
+                  >
+                    <HelpCircle className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
+              {showTrendingHelp && (
+                <div className="p-2.5 rounded-xl bg-[#1a1c24] border border-white/10 text-[11px] text-slate-300 leading-relaxed animate-fade-in">
+                  <p className="font-semibold text-white mb-1">📈 Trending Report</p>
+                  <p>Shows your <span className="text-red-400 font-semibold">cumulative spending</span> as it builds up day by day throughout this month (red line), compared to the same cumulative view of last month (grey line).</p>
+                  <p className="mt-1.5 text-slate-400">Hover over the chart to see the exact total spent up to any date. The pulsing dot marks today.</p>
+                </div>
+              )}
             </div>
           </>
         ) : (

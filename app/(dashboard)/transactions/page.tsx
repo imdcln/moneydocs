@@ -88,6 +88,7 @@ export default async function TransactionsPage() {
       eventCurrency: tx.eventCurrency,
       withPeople: tx.withPeople,
       debtParty: tx.debtParty,
+      debtDueDate: tx.debtDueDate ? new Date(tx.debtDueDate).toISOString() : undefined,
       debtRepaidAmount: tx.debtRepaidAmount,
       debtStatus: tx.debtStatus,
       debtPayments: Array.isArray(tx.debtPayments)

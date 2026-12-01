@@ -4,6 +4,7 @@ import Notification, { NotificationType } from "@/models/Notification";
 import User from "@/models/User";
 import { connectDB } from "@/lib/mongoose";
 import { cleanNotificationText } from "@/lib/notificationUtils";
+import { getFirebaseMessaging } from "@/lib/firebaseAdmin";
 
 // Setup VAPID keys from environment variables
 const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
@@ -68,29 +69,72 @@ export async function createAndSendNotification({
       return notif;
     }
 
-    // 3. Payload for native device notification
-    if (!vapidPublicKey || !vapidPrivateKey) {
-      return notif;
-    }
-    const pushPayload = JSON.stringify({
-      title: cleanTitle,
-      body: cleanMessage,
-      icon,
-      badge: "/assets/icons/favicon2.svg",
-      url: link,
-      tag: `${type.toLowerCase()}-${Date.now()}`,
-      data: {
-        id: String(notif._id),
-        url: link,
-        type,
-      },
-    });
+    // 3. Prepare payloads for Web Push and FCM
+    const hasVapid = Boolean(vapidPublicKey && vapidPrivateKey);
+    const pushPayload = hasVapid
+      ? JSON.stringify({
+          title: cleanTitle,
+          body: cleanMessage,
+          icon,
+          badge: "/assets/icons/favicon2.svg",
+          url: link,
+          tag: `${type.toLowerCase()}-${Date.now()}`,
+          data: {
+            id: String(notif._id),
+            url: link,
+            type,
+          },
+        })
+      : null;
+
+    const fcmMessaging = getFirebaseMessaging();
 
     // 4. Send push to each subscription
     const expiredEndpoints: string[] = [];
 
     await Promise.all(
       user.pushSubscriptions.map(async (sub) => {
+        const isFcm = sub.type === "fcm" || sub.endpoint?.startsWith("fcm:");
+
+        if (isFcm) {
+          if (!fcmMessaging) return;
+          const token = sub.fcmToken || sub.endpoint.replace(/^fcm:/, "");
+          if (!token) return;
+          try {
+            await fcmMessaging.send({
+              token,
+              notification: {
+                title: cleanTitle,
+                body: cleanMessage,
+              },
+              data: {
+                id: String(notif._id),
+                url: link,
+                type,
+              },
+              android: {
+                priority: "high",
+                notification: {
+                  channelId: "default",
+                },
+              },
+            });
+          } catch (err: unknown) {
+            const fcmErr = err as { code?: string };
+            if (
+              fcmErr.code === "messaging/registration-token-not-registered" ||
+              fcmErr.code === "messaging/invalid-registration-token"
+            ) {
+              expiredEndpoints.push(sub.endpoint);
+            } else {
+              console.error("Error sending FCM push:", err);
+            }
+          }
+          return;
+        }
+
+        if (!pushPayload || !sub.keys?.p256dh || !sub.keys?.auth) return;
+
         try {
           await webpush.sendNotification(
             {

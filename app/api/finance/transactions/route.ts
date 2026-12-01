@@ -248,7 +248,7 @@ export async function POST(req: NextRequest) {
     const isLoan = isLoanCategory(cleanCategory, cleanSubCategory);
     const delta =
       type === "INCOME" || (type === "DEBT" && isLoan) ? amountInWalletCurrency :
-      type === "EXPENSE" ? -amountInWalletCurrency : 0;
+      type === "EXPENSE" || type === "RECEIVABLE" ? -amountInWalletCurrency : 0;
     if (delta !== 0) {
       await Wallet.findByIdAndUpdate(validWalletId, { $inc: { balance: delta } });
     }

@@ -285,7 +285,7 @@ export default function EventModal({
                   </button>
 
                   {isCurrencyDropdownOpen && (
-                    <div className="absolute right-0 top-[calc(100%+6px)] z-[95] w-60 max-w-[calc(100vw-2rem)] max-h-64 bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
+                    <div className="absolute right-0 top-[calc(100%+6px)] z-[95] w-60 max-w-[calc(100vw-2rem)] max-h-64 glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
                       {SUPPORTED_CURRENCIES.map((code) => {
                         const info = CURRENCY_INFO[code];
                         const isSelected = currency === code;

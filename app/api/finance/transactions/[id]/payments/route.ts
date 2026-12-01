@@ -90,7 +90,8 @@ export async function POST(
     return NextResponse.json({ error: "This transaction is already fully paid" }, { status: 400 });
   }
 
-  // Deduct from the chosen wallet in the wallet's currency
+  // For RECEIVABLE, collecting repayment adds cash back into the chosen wallet;
+  // for DEBT/Loan, paying/returning deducts from the chosen wallet.
   const usdRates = await getExchangeRates("USD");
   const walletCurrency = wallet.currency || "IDR";
   const amountInWalletCurrency = convertCurrency(
@@ -99,9 +100,10 @@ export async function POST(
     walletCurrency,
     usdRates
   );
+  const walletDelta = tx.type === "RECEIVABLE" ? amountInWalletCurrency : -amountInWalletCurrency;
 
   await Wallet.findByIdAndUpdate(wallet._id, {
-    $inc: { balance: -amountInWalletCurrency },
+    $inc: { balance: walletDelta },
   });
 
   // Calculate IDR converted amount
@@ -185,7 +187,7 @@ export async function DELETE(
 
   const removed = payments[pIndex];
 
-  // Restore wallet balance
+  // Restore wallet balance (deduct if reverting a receivable collection; add back if reverting a debt payment)
   if (removed.walletId && removed.amount > 0) {
     const wallet = await Wallet.findById(removed.walletId).select("currency").lean();
     if (wallet) {
@@ -197,8 +199,9 @@ export async function DELETE(
         walletCurrency,
         usdRates
       );
+      const restoreDelta = tx.type === "RECEIVABLE" ? -amtInWalletCurrency : amtInWalletCurrency;
       await Wallet.findByIdAndUpdate(removed.walletId, {
-        $inc: { balance: amtInWalletCurrency },
+        $inc: { balance: restoreDelta },
       });
     }
   }

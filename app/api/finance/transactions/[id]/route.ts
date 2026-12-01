@@ -142,7 +142,7 @@ export async function PATCH(
         );
         const oldIsLoan = isLoanCategory(oldTx.category, oldTx.subCategory);
         const rollbackDelta =
-          oldTx.type === "EXPENSE" ? oldAmtInWalletCurr :
+          oldTx.type === "EXPENSE" || oldTx.type === "RECEIVABLE" ? oldAmtInWalletCurr :
           (oldTx.type === "INCOME" || (oldTx.type === "DEBT" && oldIsLoan)) ? -oldAmtInWalletCurr : 0;
         if (rollbackDelta !== 0) {
           await Wallet.findByIdAndUpdate(oldTx.walletId, { $inc: { balance: rollbackDelta } });
@@ -175,7 +175,7 @@ export async function PATCH(
         const applyDelta =
           skipExpenseDelta ? 0 :
           newType === "INCOME" || (newType === "DEBT" && newIsLoan) ? newAmtInWalletCurr :
-          newType === "EXPENSE" ? -newAmtInWalletCurr : 0;
+          newType === "EXPENSE" || newType === "RECEIVABLE" ? -newAmtInWalletCurr : 0;
         if (applyDelta !== 0) {
           await Wallet.findByIdAndUpdate(newWalletId, { $inc: { balance: applyDelta } });
         }
@@ -315,8 +315,9 @@ export async function DELETE(
   const usdRates = await getExchangeRates("USD");
 
   const hasDebtPayments = tx.debtPayments && Array.isArray(tx.debtPayments) && tx.debtPayments.length > 0;
+  const isReceivable = tx.type === "RECEIVABLE";
 
-  if (tx.walletId && !hasDebtPayments) {
+  if (tx.walletId && (!hasDebtPayments || isReceivable)) {
     const wallet = await Wallet.findById(tx.walletId).select("currency").lean();
     if (wallet) {
       const walletCurrency = (wallet as { currency?: string }).currency || "IDR";
@@ -328,7 +329,7 @@ export async function DELETE(
       );
       const isLoan = isLoanCategory(tx.category, tx.subCategory);
       const rollbackDelta =
-        tx.type === "EXPENSE" ? amountInWalletCurrency :
+        tx.type === "EXPENSE" || isReceivable ? amountInWalletCurrency :
         (tx.type === "INCOME" || (tx.type === "DEBT" && isLoan)) ? -amountInWalletCurrency : 0;
       if (rollbackDelta !== 0) {
         await Wallet.findByIdAndUpdate(tx.walletId, { $inc: { balance: rollbackDelta } });
@@ -336,7 +337,7 @@ export async function DELETE(
     }
   }
 
-  // Refund any payments made from wallets for this debt/loan
+  // Revert any recorded payments/collections for this debt/loan/receivable
   if (hasDebtPayments) {
     for (const p of tx.debtPayments!) {
       if (p.walletId && p.amount > 0) {
@@ -344,7 +345,9 @@ export async function DELETE(
         if (pWallet) {
           const pWalletCurrency = (pWallet as { currency?: string }).currency || "IDR";
           const pAmt = convertCurrency(p.amount, p.currency || tx.currency || "IDR", pWalletCurrency, usdRates);
-          await Wallet.findByIdAndUpdate(p.walletId, { $inc: { balance: pAmt } });
+          await Wallet.findByIdAndUpdate(p.walletId, {
+            $inc: { balance: isReceivable ? -pAmt : pAmt },
+          });
         }
       }
     }

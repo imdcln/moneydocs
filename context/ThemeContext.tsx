@@ -15,6 +15,9 @@ interface ThemeContextType {
   allColors: ThemeColorConfig[];
   setColor: (id: ThemeColorId) => void;
   resetColor: () => void;
+  isTranslucent: boolean;
+  setTranslucent: (enabled: boolean) => void;
+  toggleTranslucent: () => void;
   isThemeLoaded: boolean;
 }
 
@@ -24,10 +27,14 @@ const ThemeContext = createContext<ThemeContextType>({
   allColors: THEME_COLORS,
   setColor: () => {},
   resetColor: () => {},
+  isTranslucent: false,
+  setTranslucent: () => {},
+  toggleTranslucent: () => {},
   isThemeLoaded: false,
 });
 
 const STORAGE_KEY = "dclne_theme_color";
+const TRANSLUCENT_STORAGE_KEY = "dclne_theme_translucent";
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [colorId, setColorId] = useState<ThemeColorId>(() => {
@@ -41,7 +48,35 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
     return DEFAULT_THEME_COLOR;
   });
+  const [isTranslucent, setIsTranslucentState] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        return localStorage.getItem(TRANSLUCENT_STORAGE_KEY) === "true";
+      } catch {}
+    }
+    return false;
+  });
   const [isThemeLoaded, setIsThemeLoaded] = useState(false);
+
+  const applyTranslucent = (enabled: boolean) => {
+    setIsTranslucentState(enabled);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(TRANSLUCENT_STORAGE_KEY, String(enabled));
+        if (enabled) {
+          document.documentElement.setAttribute("data-translucent", "true");
+        } else {
+          document.documentElement.removeAttribute("data-translucent");
+        }
+      } catch {
+        // Ignore localStorage restrictions
+      }
+    }
+  };
+
+  const toggleTranslucent = () => {
+    applyTranslucent(!isTranslucent);
+  };
 
   const applyColor = (id: ThemeColorId) => {
     setColorId(id);
@@ -83,8 +118,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       } else {
         applyColor(DEFAULT_THEME_COLOR);
       }
+      const savedTranslucent = localStorage.getItem(TRANSLUCENT_STORAGE_KEY) === "true";
+      applyTranslucent(savedTranslucent);
     } catch {
       applyColor(DEFAULT_THEME_COLOR);
+      applyTranslucent(false);
     } finally {
       setIsThemeLoaded(true);
     }
@@ -93,9 +131,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       if (e.key === STORAGE_KEY && e.newValue) {
         const newColor = e.newValue as ThemeColorId;
         if (THEME_COLORS.some((c) => c.id === newColor)) {
-          setColorId(newColor);
-          document.documentElement.setAttribute("data-theme-color", newColor);
+          applyColor(newColor);
         }
+      }
+      if (e.key === TRANSLUCENT_STORAGE_KEY) {
+        applyTranslucent(e.newValue === "true");
       }
     };
 
@@ -111,6 +151,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         allColors: THEME_COLORS,
         setColor: applyColor,
         resetColor,
+        isTranslucent,
+        setTranslucent: applyTranslucent,
+        toggleTranslucent,
         isThemeLoaded,
       }}
     >

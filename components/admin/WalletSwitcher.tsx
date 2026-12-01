@@ -88,7 +88,7 @@ export default function WalletSwitcher({
 
       {open && (
         <div
-          className={`fixed sm:absolute top-[60px] sm:top-[calc(100%+8px)] ${alignClass} z-[70] w-64 bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-fade-in`}
+          className={`fixed sm:absolute top-[60px] sm:top-[calc(100%+8px)] ${alignClass} z-[70] w-64 glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-fade-in`}
         >
           {/* Global (All Wallets) */}
           <button

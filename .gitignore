@@ -42,3 +42,11 @@ next-env.d.ts
 
 .vercel
 .env*
+
+# electron desktop build output
+/dist-electron
+
+# capacitor mobile build
+/capacitor-www
+/android
+/ios

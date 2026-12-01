@@ -623,7 +623,7 @@ export default function WalletManagerModal({
                             </button>
 
                             {isCreateTypeDropdownOpen && (
-                              <div className="absolute left-0 top-[calc(100%+6px)] z-[85] w-72 max-h-60 bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
+                              <div className="absolute left-0 top-[calc(100%+6px)] z-[85] w-72 max-h-60 glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
                                 {WALLET_TYPE_OPTIONS.map((opt) => {
                                   const isSelected = type === opt.value;
                                   return (
@@ -693,7 +693,7 @@ export default function WalletManagerModal({
                             </button>
 
                             {isCreateCurrencyDropdownOpen && (
-                              <div className="absolute right-0 top-[calc(100%+6px)] z-[85] w-64 max-h-60 bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
+                              <div className="absolute right-0 top-[calc(100%+6px)] z-[85] w-64 max-h-60 glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
                                 {SUPPORTED_CURRENCIES.map((code) => {
                                   const info = CURRENCY_INFO[code as SupportedCurrency];
                                   const isSelected = currency === code;
@@ -865,7 +865,7 @@ export default function WalletManagerModal({
                   top: menuPosition.top,
                   right: menuPosition.right,
                 }}
-                className="z-[99] w-52 bg-[#22242c] border border-white/10 rounded-2xl shadow-2xl py-1.5 animate-fade-in divide-y divide-white/6 text-xs font-semibold"
+                className="z-[99] w-52 glass-popup bg-[#22242c] border border-white/10 rounded-2xl shadow-2xl py-1.5 animate-fade-in divide-y divide-white/6 text-xs font-semibold"
               >
                 <div className="py-1">
                   {/* 1. Set as default wallet */}

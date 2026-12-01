@@ -16,7 +16,7 @@ export interface SplitItem {
 }
 
 interface MultiItemPanelProps {
-  transactionType: "EXPENSE" | "INCOME" | "DEBT";
+  transactionType: "EXPENSE" | "INCOME" | "DEBT" | "RECEIVABLE";
   currency: string;
   mainCategory: string;
   mainSubCategory?: string;

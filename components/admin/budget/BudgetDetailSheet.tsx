@@ -536,8 +536,21 @@ export default function BudgetDetailSheet({
         <AddBudgetModal
           isOpen={showEditModal}
           onClose={() => setShowEditModal(false)}
-          onSuccess={() => {
+          onSuccess={async () => {
             setShowEditModal(false);
+            // Re-fetch the updated budget so the sheet reflects the new values immediately
+            if (budget) {
+              try {
+                const res = await fetch(`/api/finance/budgets?budgetId=${encodeURIComponent(budget._id)}`);
+                const data = await res.json();
+                const updated = (data.budgets ?? []).find(
+                  (b: { _id: string }) => String(b._id) === String(budget._id)
+                );
+                if (updated) setBudget(updated);
+              } catch {
+                // silently ignore — parent will refresh via onEdited
+              }
+            }
             onEdited();
           }}
           userCurrency={budgetCurrency}

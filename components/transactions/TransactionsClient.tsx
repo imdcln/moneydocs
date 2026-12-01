@@ -26,6 +26,8 @@ import {
   Lock,
   Sparkles,
   FileSpreadsheet,
+  Users,
+  HandCoins,
 } from "lucide-react";
 import {
   formatMoney,
@@ -117,7 +119,7 @@ interface DebtPayment {
 
 interface Transaction {
   _id: string;
-  type: "EXPENSE" | "INCOME" | "DEBT";
+  type: "EXPENSE" | "INCOME" | "DEBT" | "RECEIVABLE";
   title: string;
   amount: number;
   currency: string;
@@ -131,6 +133,7 @@ interface Transaction {
   eventCurrency?: string;
   withPeople?: string[];
   debtParty?: string;
+  debtDueDate?: string;
   debtRepaidAmount?: number;
   debtStatus?: "UNPAID" | "PARTIAL" | "PAID";
   debtPayments?: DebtPayment[];
@@ -155,6 +158,7 @@ export default function TransactionsClient({
 
   const {
     wallets,
+    walletsLoading,
     setWallets,
     selectedWalletId,
     setSelectedWalletId,
@@ -194,7 +198,7 @@ export default function TransactionsClient({
   // Auto-scroll tabs container: on open / mount or when "THIS MONTH" / "FUTURE" is selected,
   // scroll to the end so "FUTURE" tab is seen. If a past period is selected, center that tab.
   useEffect(() => {
-    if (loading && transactions.length === 0) return;
+    if (loading || walletsLoading) return;
 
     if (selectedPeriodId === "offset_0" || selectedPeriodId === "offset_1") {
       const scrollToEnd = () => {
@@ -216,7 +220,7 @@ export default function TransactionsClient({
     } else {
       activeTabRef.current?.scrollIntoView({ inline: "center", behavior: "smooth" });
     }
-  }, [loading, transactions.length, timeRangeUnit, selectedPeriodId]);
+  }, [loading, walletsLoading, transactions.length, timeRangeUnit, selectedPeriodId]);
 
   // UI state
   const [walletDropdownOpen, setWalletDropdownOpen] = useState(false);
@@ -240,6 +244,15 @@ export default function TransactionsClient({
   const [showOnlyIssues, setShowOnlyIssues] = useState(false);
   const [convertingTx, setConvertingTx] = useState<Transaction | null>(null);
   const [isConvertModalOpen, setIsConvertModalOpen] = useState(false);
+
+  // Receivables summary & Collect modal state
+  const [showReceivablesPanel, setShowReceivablesPanel] = useState(true);
+  const [receivableFilter, setReceivableFilter] = useState<"ALL" | "OPEN" | "SETTLED">("ALL");
+  const [collectingTx, setCollectingTx] = useState<Transaction | null>(null);
+  const [collectAmount, setCollectAmount] = useState("");
+  const [collectWalletId, setCollectWalletId] = useState("");
+  const [collectNote, setCollectNote] = useState("");
+  const [submittingCollect, setSubmittingCollect] = useState(false);
 
   // Currency switcher state (matching user image dropdown)
   const [selectedDisplayCurrency, setSelectedDisplayCurrency] = useState<string | null>(null);
@@ -557,6 +570,16 @@ export default function TransactionsClient({
         inf += amt;
       } else if (tx.type === "EXPENSE") {
         out += amt;
+      } else if (tx.type === "RECEIVABLE") {
+        // Lending out deducts from wallet; collected repayments add cash back
+        out += amt;
+        if (tx.debtPayments && tx.debtPayments.length > 0) {
+          tx.debtPayments.forEach((p) => {
+            inf += amountToViewCurrency(p.amount, p.currency || tx.currency);
+          });
+        } else if ((Number(tx.debtRepaidAmount) || 0) > 0) {
+          inf += amountToViewCurrency(Number(tx.debtRepaidAmount) || 0, tx.currency);
+        }
       } else if (tx.type === "DEBT") {
         if (isLoan) {
           inf += amt;
@@ -629,6 +652,15 @@ export default function TransactionsClient({
         groups[key].netDay += amt;
       } else if (tx.type === "EXPENSE") {
         groups[key].netDay -= amt;
+      } else if (tx.type === "RECEIVABLE") {
+        groups[key].netDay -= amt;
+        if (tx.debtPayments && tx.debtPayments.length > 0) {
+          tx.debtPayments.forEach((p) => {
+            groups[key].netDay += amountToViewCurrency(p.amount, p.currency || tx.currency);
+          });
+        } else if ((Number(tx.debtRepaidAmount) || 0) > 0) {
+          groups[key].netDay += amountToViewCurrency(Number(tx.debtRepaidAmount) || 0, tx.currency);
+        }
       } else if (tx.type === "DEBT") {
         if (isLoan) {
           groups[key].netDay += amt;
@@ -692,6 +724,8 @@ export default function TransactionsClient({
         groups[key].total += amt;
       } else if (tx.type === "INCOME") {
         groups[key].total += amt;
+      } else if (tx.type === "RECEIVABLE") {
+        groups[key].total += amt;
       } else if (tx.type === "DEBT") {
         const isLoan = isLoanCategory(tx.category, tx.subCategory);
         if (isLoan) {
@@ -718,6 +752,166 @@ export default function TransactionsClient({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filteredTransactions, viewCurrency, rates]);
+
+  // Receivables grouped by person (across all transactions in current wallet scope)
+  const receivableSummary = useMemo(() => {
+    const scopeTxs = transactions.filter((tx) => {
+      if (tx.type !== "RECEIVABLE") return false;
+      if (selectedWalletId !== "ALL") {
+        const wId = typeof tx.walletId === "object" ? tx.walletId?._id : tx.walletId;
+        if (wId !== selectedWalletId) return false;
+      }
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matchParty = (tx.debtParty || "").toLowerCase().includes(q);
+        const matchTitle = (tx.title || "").toLowerCase().includes(q);
+        const matchDesc = (tx.description || "").toLowerCase().includes(q);
+        if (!matchParty && !matchTitle && !matchDesc) return false;
+      }
+      return true;
+    });
+
+    const byPerson: Record<
+      string,
+      {
+        person: string;
+        items: Transaction[];
+        totalLent: number;
+        totalCollected: number;
+        totalOwed: number;
+        openCount: number;
+        settledCount: number;
+      }
+    > = {};
+
+    let totalOwedToUser = 0;
+    let openCount = 0;
+    let settledCount = 0;
+
+    scopeTxs.forEach((tx) => {
+      const person = (tx.debtParty || tx.withPeople?.[0] || "Unknown Person").trim() || "Unknown Person";
+      const key = person.toLowerCase();
+      if (!byPerson[key]) {
+        byPerson[key] = {
+          person,
+          items: [],
+          totalLent: 0,
+          totalCollected: 0,
+          totalOwed: 0,
+          openCount: 0,
+          settledCount: 0,
+        };
+      }
+      byPerson[key].items.push(tx);
+
+      const repaid = Number(tx.debtRepaidAmount) || 0;
+      const remaining = Math.max(0, tx.amount - repaid);
+      const isSettled = tx.debtStatus === "PAID" || remaining <= 0;
+
+      const lentView = amountToViewCurrency(tx.amount, tx.currency);
+      const collectedView = amountToViewCurrency(Math.min(tx.amount, repaid), tx.currency);
+      const owedView = isSettled ? 0 : amountToViewCurrency(remaining, tx.currency);
+
+      byPerson[key].totalLent += lentView;
+      byPerson[key].totalCollected += collectedView;
+      byPerson[key].totalOwed += owedView;
+      if (isSettled) {
+        byPerson[key].settledCount += 1;
+        settledCount += 1;
+      } else {
+        byPerson[key].openCount += 1;
+        openCount += 1;
+        totalOwedToUser += owedView;
+      }
+    });
+
+    const groups = Object.values(byPerson)
+      .map((g) => ({
+        ...g,
+        items: g.items.sort((a, b) => {
+          const aSettled = a.debtStatus === "PAID" || (Number(a.debtRepaidAmount) || 0) >= a.amount;
+          const bSettled = b.debtStatus === "PAID" || (Number(b.debtRepaidAmount) || 0) >= b.amount;
+          if (aSettled !== bSettled) return aSettled ? 1 : -1;
+          return new Date(b.date).getTime() - new Date(a.date).getTime();
+        }),
+      }))
+      .sort((a, b) => {
+        if ((a.openCount > 0) !== (b.openCount > 0)) return a.openCount > 0 ? -1 : 1;
+        return b.totalOwed - a.totalOwed;
+      });
+
+    return {
+      groups,
+      totalCount: scopeTxs.length,
+      openCount,
+      settledCount,
+      totalOwedToUser,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transactions, selectedWalletId, searchQuery, viewCurrency, rates]);
+
+  const openCollectModal = (tx: Transaction) => {
+    const repaid = Number(tx.debtRepaidAmount) || 0;
+    const remaining = Math.max(0, tx.amount - repaid);
+    const txWid = typeof tx.walletId === "object" ? tx.walletId?._id : tx.walletId;
+    const defaultWid =
+      (txWid && wallets.some((w) => w._id === txWid) ? txWid : "") ||
+      (selectedWalletId !== "ALL" ? selectedWalletId : "") ||
+      wallets.find((w) => w.isDefault)?._id ||
+      wallets[0]?._id ||
+      "";
+    setCollectingTx(tx);
+    setCollectAmount(String(remaining));
+    setCollectWalletId(defaultWid);
+    setCollectNote("");
+  };
+
+  const handleCollectSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!collectingTx) return;
+    const numAmt = Number(collectAmount);
+    if (isNaN(numAmt) || !isFinite(numAmt) || numAmt <= 0) {
+      toast("Enter a valid repayment amount.", "error");
+      return;
+    }
+    if (!collectWalletId) {
+      toast("Select a wallet to receive the repayment.", "error");
+      return;
+    }
+    setSubmittingCollect(true);
+    try {
+      const res = await fetch(`/api/finance/transactions/${collectingTx._id}/payments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: numAmt,
+          walletId: collectWalletId,
+          date: new Date().toISOString(),
+          note: collectNote.trim() || "Receivable collected",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast(data.error || "Failed to collect repayment.", "error");
+        return;
+      }
+      if (data.transaction) {
+        setTransactions((prev) =>
+          prev.map((t) => (t._id === collectingTx._id ? { ...t, ...data.transaction } : t))
+        );
+      }
+      await refreshWallets();
+      toast("Repayment collected into wallet!", "success");
+      setCollectingTx(null);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("transaction-added"));
+      }
+    } catch {
+      toast("Network error while collecting repayment.", "error");
+    } finally {
+      setSubmittingCollect(false);
+    }
+  };
 
   const getDayHeading = (date: Date) => {
     const now = new Date();
@@ -794,7 +988,7 @@ export default function TransactionsClient({
   const walletLabel = selectedWallet ? selectedWallet.name : "Global";
   const activeCurrencyDisplay = getCurrencyDisplayCode(activeCurrency);
 
-  if (loading && transactions.length === 0) {
+  if (loading || walletsLoading) {
     return (
       <PageLoading
         title="Loading Transactions..."
@@ -1255,6 +1449,176 @@ export default function TransactionsClient({
         </div>
       )}
 
+      {/* Receivables Summary & Grouped by Person */}
+      {receivableSummary.totalCount > 0 && (
+        <div className="bg-[#141519] border border-cyan-500/20 rounded-2xl overflow-hidden shadow-sm animate-fade-in">
+          <div className="flex items-center justify-between px-4 py-3 bg-cyan-500/[0.06] border-b border-white/6">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/25 text-cyan-400 flex items-center justify-center flex-shrink-0">
+                <HandCoins className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-white text-xs font-bold flex items-center gap-2">
+                  <span>Receivables · Owed to You</span>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/5 text-slate-300">
+                    {receivableSummary.openCount} open · {receivableSummary.settledCount} settled
+                  </span>
+                </p>
+                <p className="text-[11px] text-cyan-300 font-bold mt-0.5">
+                  Total Owed: {formatMoney(receivableSummary.totalOwedToUser, viewCurrency)}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowReceivablesPanel((v) => !v)}
+              className="text-[11px] font-semibold text-cyan-300 hover:text-white px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/10 transition-colors cursor-pointer flex-shrink-0"
+            >
+              {showReceivablesPanel ? "Hide" : "Show"}
+            </button>
+          </div>
+
+          {showReceivablesPanel && (
+            <div className="p-3 space-y-3">
+              {/* Open vs Settled filter */}
+              <div className="flex items-center gap-1.5">
+                {(["ALL", "OPEN", "SETTLED"] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setReceivableFilter(f)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                      receivableFilter === f
+                        ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/30"
+                        : "bg-white/5 text-slate-400 hover:text-slate-200 border border-transparent"
+                    }`}
+                  >
+                    {f === "ALL" ? `All (${receivableSummary.totalCount})` : f === "OPEN" ? `Open (${receivableSummary.openCount})` : `Settled (${receivableSummary.settledCount})`}
+                  </button>
+                ))}
+              </div>
+
+              {/* Grouped by Person */}
+              <div className="space-y-2.5">
+                {receivableSummary.groups
+                  .filter((g) => {
+                    if (receivableFilter === "OPEN") return g.openCount > 0;
+                    if (receivableFilter === "SETTLED") return g.settledCount > 0;
+                    return true;
+                  })
+                  .map((personGroup) => {
+                    const visibleItems = personGroup.items.filter((tx) => {
+                      const repaid = Number(tx.debtRepaidAmount) || 0;
+                      const isSettled = tx.debtStatus === "PAID" || repaid >= tx.amount;
+                      if (receivableFilter === "OPEN") return !isSettled;
+                      if (receivableFilter === "SETTLED") return isSettled;
+                      return true;
+                    });
+                    if (visibleItems.length === 0) return null;
+                    const isPersonSettled = personGroup.openCount === 0;
+                    const initial = (personGroup.person[0] || "P").toUpperCase();
+
+                    return (
+                      <div
+                        key={personGroup.person}
+                        className="rounded-xl bg-[#181a20] border border-white/6 overflow-hidden"
+                      >
+                        <div className="flex items-center justify-between px-3 py-2.5 bg-white/[0.02] border-b border-white/5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-7 h-7 rounded-full bg-cyan-500/15 border border-cyan-500/25 text-cyan-300 flex items-center justify-center text-xs font-bold flex-shrink-0">
+                              {initial}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-white text-xs font-bold truncate">{personGroup.person}</span>
+                                <span
+                                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                                    isPersonSettled
+                                      ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25"
+                                      : "bg-cyan-500/15 text-cyan-300 border border-cyan-500/25"
+                                  }`}
+                                >
+                                  {isPersonSettled ? "Settled" : "Open"}
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-slate-400">
+                                {personGroup.items.length} item{personGroup.items.length > 1 ? "s" : ""} · Lent {formatMoney(personGroup.totalLent, viewCurrency)}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="text-right flex-shrink-0 pl-2">
+                            <p className="text-[10px] text-slate-400 uppercase font-semibold">Owed</p>
+                            <p className={`text-xs font-extrabold ${isPersonSettled ? "text-emerald-400" : "text-cyan-400"}`}>
+                              {formatMoney(personGroup.totalOwed, viewCurrency)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="divide-y divide-white/5">
+                          {visibleItems.map((tx) => {
+                            const repaid = Number(tx.debtRepaidAmount) || 0;
+                            const remaining = Math.max(0, tx.amount - repaid);
+                            const isSettled = tx.debtStatus === "PAID" || remaining <= 0;
+                            const isPartial = !isSettled && repaid > 0;
+                            return (
+                              <div
+                                key={tx._id}
+                                onClick={() => router.push(`/transactions/${tx._id}`)}
+                                className="flex items-center justify-between gap-2 px-3 py-2.5 hover:bg-white/[0.03] cursor-pointer transition-colors"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <p className="text-xs font-semibold text-white truncate">{tx.title}</p>
+                                    <span
+                                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                                        isSettled
+                                          ? "bg-emerald-500/15 text-emerald-300"
+                                          : isPartial
+                                          ? "bg-amber-500/15 text-amber-300"
+                                          : "bg-cyan-500/15 text-cyan-300"
+                                      }`}
+                                    >
+                                      {isSettled ? "Settled" : isPartial ? "Partial" : "Open"}
+                                    </span>
+                                  </div>
+                                  <p className="text-[10px] text-slate-400 mt-0.5">
+                                    {tx.date ? new Date(tx.date).toLocaleDateString() : ""}
+                                    {tx.debtDueDate ? ` · Due ${new Date(tx.debtDueDate).toLocaleDateString()}` : ""}
+                                    {isPartial ? ` · Collected ${formatMoney(repaid, tx.currency)}` : ""}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-2 flex-shrink-0">
+                                  <div className="text-right">
+                                    <p className={`text-xs font-bold ${isSettled ? "line-through text-slate-500" : "text-cyan-400"}`}>
+                                      {formatMoney(isSettled ? tx.amount : remaining, tx.currency)}
+                                    </p>
+                                  </div>
+                                  {!isSettled && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openCollectModal(tx);
+                                      }}
+                                      className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/30 text-cyan-300 text-[10px] font-bold transition-colors cursor-pointer"
+                                    >
+                                      Collect / Mark Repaid
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Transactions List */}
       <div id="spotlight-transactions-list" className="space-y-4 pt-1">
         {selectedWalletId !== "ALL" && !activeWalletPermissions.transactions.read ? (
@@ -1434,6 +1798,8 @@ export default function TransactionsClient({
                     const repaid = Number(tx.debtRepaidAmount) || 0;
                     const remaining = Math.max(0, tx.amount - repaid);
                     const isDebtPaid = tx.type === "DEBT" && (repaid >= tx.amount || tx.debtStatus === "PAID");
+                    const isReceivable = tx.type === "RECEIVABLE";
+                    const isReceivableSettled = isReceivable && (repaid >= tx.amount || tx.debtStatus === "PAID");
 
                     return (
                       <div
@@ -1490,6 +1856,37 @@ export default function TransactionsClient({
                                 <span className="text-amber-400 font-semibold">• Tap to fix</span>
                               )}
                             </div>
+                            {isReceivable && (
+                              <div className="mt-1 pt-1 border-t border-white/5 flex items-center gap-1.5 text-[11px] flex-wrap">
+                                {tx.debtParty && (
+                                  <span className="text-cyan-300/90 font-medium">To: {tx.debtParty} •</span>
+                                )}
+                                {isReceivableSettled ? (
+                                  <span className="text-emerald-400 font-semibold flex items-center gap-1">
+                                    <Check className="w-3 h-3" />
+                                    <span>Settled ({formatMoney(repaid, tx.currency)})</span>
+                                  </span>
+                                ) : (
+                                  <>
+                                    <span className="text-cyan-300/90 font-medium">
+                                      {repaid > 0
+                                        ? `Collected: ${formatMoney(repaid, tx.currency)} • Owed: ${formatMoney(remaining, tx.currency)}`
+                                        : `Open • Owed: ${formatMoney(remaining, tx.currency)}`}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openCollectModal(tx);
+                                      }}
+                                      className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 transition-colors cursor-pointer"
+                                    >
+                                      Collect / Mark Repaid
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            )}
                             {tx.type === "DEBT" && (
                               <div className="mt-1 pt-1 border-t border-white/5 flex items-center gap-1.5 text-[11px] flex-wrap">
                                 {isDebtPaid ? (
@@ -1536,19 +1933,21 @@ export default function TransactionsClient({
                         <div className="text-right">
                           <span
                             className={`text-xs font-bold ${
-                              isDebtPaid
+                              isDebtPaid || isReceivableSettled
                                 ? "line-through text-slate-500 opacity-70"
                                 : tx.type === "INCOME" || (tx.type === "DEBT" && isLoan)
                                 ? "text-sky-400"
+                                : isReceivable
+                                ? "text-cyan-400"
                                 : "text-red-400"
                             }`}
                           >
                             {tx.type === "INCOME" || (tx.type === "DEBT" && isLoan) ? "+" : "-"}
                             {formatMoney(convertedAmt, viewCurrency)}
                           </span>
-                          {isDebtPaid && (
+                          {(isDebtPaid || isReceivableSettled) && (
                             <p className="text-[10px] text-[var(--color-primary-light)] font-bold">
-                              ✓ {isLoan ? "Returned" : "Paid"}
+                              ✓ {isReceivableSettled ? "Settled" : isLoan ? "Returned" : "Paid"}
                             </p>
                           )}
                           {tx.eventCurrency && tx.eventCurrency !== tx.currency && rates && Object.keys(rates).length > 0 && (
@@ -1605,6 +2004,8 @@ export default function TransactionsClient({
                     const repaid = Number(tx.debtRepaidAmount) || 0;
                     const remaining = Math.max(0, tx.amount - repaid);
                     const isDebtPaid = tx.type === "DEBT" && (repaid >= tx.amount || tx.debtStatus === "PAID");
+                    const isReceivable = tx.type === "RECEIVABLE";
+                    const isReceivableSettled = isReceivable && (repaid >= tx.amount || tx.debtStatus === "PAID");
 
                     const convertedAmt = toViewCurrency(tx);
                     const normTxCurr = tx.currency === "NTD" ? "TWD" : tx.currency;
@@ -1682,6 +2083,37 @@ export default function TransactionsClient({
                                 <span>Tap to fix this transaction</span>
                               </p>
                             )}
+                            {isReceivable && (
+                              <div className="mt-1 pt-1 border-t border-white/5 flex items-center gap-1.5 text-[11px] flex-wrap">
+                                {tx.debtParty && (
+                                  <span className="text-cyan-300/90 font-medium">To: {tx.debtParty} •</span>
+                                )}
+                                {isReceivableSettled ? (
+                                  <span className="text-emerald-400 font-semibold flex items-center gap-1">
+                                    <Check className="w-3 h-3" />
+                                    <span>Settled ({formatMoney(repaid, tx.currency)})</span>
+                                  </span>
+                                ) : (
+                                  <>
+                                    <span className="text-cyan-300/90 font-medium">
+                                      {repaid > 0
+                                        ? `Collected: ${formatMoney(repaid, tx.currency)} • Owed: ${formatMoney(remaining, tx.currency)}`
+                                        : `Open • Owed: ${formatMoney(remaining, tx.currency)}`}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openCollectModal(tx);
+                                      }}
+                                      className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 transition-colors cursor-pointer"
+                                    >
+                                      Collect / Mark Repaid
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            )}
                             {tx.type === "DEBT" && (
                               <div className="mt-1 pt-1 border-t border-white/5 flex items-center gap-1.5 text-[11px] flex-wrap">
                                 {isDebtPaid ? (
@@ -1729,26 +2161,28 @@ export default function TransactionsClient({
                         <div className="text-right">
                           <p
                             className={`text-sm font-bold tracking-tight ${
-                              isDebtPaid
+                              isDebtPaid || isReceivableSettled
                                 ? "line-through text-slate-500 opacity-70"
                                 : isIncome || (tx.type === "DEBT" && isLoan)
                                 ? "text-sky-400"
+                                : isReceivable
+                                ? "text-cyan-400"
                                 : isExpense
                                 ? "text-red-400"
                                 : "text-amber-400"
                             }`}
                           >
-                            {isIncome || (tx.type === "DEBT" && isLoan) ? "+" : isExpense ? "-" : ""}
+                            {isIncome || (tx.type === "DEBT" && isLoan) ? "+" : isExpense || isReceivable ? "-" : ""}
                             {formatMoney(convertedAmt, viewCurrency)}
                           </p>
-                          {isDebtPaid && (
+                          {(isDebtPaid || isReceivableSettled) && (
                             <p className="text-[10px] text-[var(--color-primary-light)] font-bold">
-                              ✓ {isLoan ? "Returned" : "Paid"}
+                              ✓ {isReceivableSettled ? "Settled" : isLoan ? "Returned" : "Paid"}
                             </p>
                           )}
                           {showOriginal && (
                             <p className="text-[10px] text-slate-500">
-                              {isExpense ? "-" : isIncome || (tx.type === "DEBT" && isLoan) ? "+" : ""}
+                              {isExpense || isReceivable ? "-" : isIncome || (tx.type === "DEBT" && isLoan) ? "+" : ""}
                               {formatMoney(tx.amount, tx.currency)}
                             </p>
                           )}
@@ -1867,6 +2301,113 @@ export default function TransactionsClient({
         onComplete={handleCompleteTour}
         padding={10}
       />
+
+      {/* Collect / Mark Repaid Modal */}
+      {collectingTx && (
+        <div className="fixed inset-0 z-[85] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+          <div className="w-full max-w-md bg-[#14161c] border border-white/10 rounded-3xl p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-white">Collect / Mark Repaid</h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  From {collectingTx.debtParty || collectingTx.withPeople?.[0] || "Borrower"} · Remaining{" "}
+                  <strong className="text-cyan-300">
+                    {formatMoney(
+                      Math.max(0, collectingTx.amount - (Number(collectingTx.debtRepaidAmount) || 0)),
+                      collectingTx.currency
+                    )}
+                  </strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCollectingTx(null)}
+                className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCollectSubmit} className="space-y-3.5">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-semibold text-slate-400">
+                    Amount Collected ({collectingTx.currency})
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCollectAmount(
+                        String(Math.max(0, collectingTx.amount - (Number(collectingTx.debtRepaidAmount) || 0)))
+                      )
+                    }
+                    className="text-[10px] font-bold text-cyan-300 hover:underline cursor-pointer"
+                  >
+                    Full Remaining
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  step="any"
+                  min="0.01"
+                  value={collectAmount}
+                  onChange={(e) => setCollectAmount(e.target.value)}
+                  className="w-full bg-[#1a1c22] border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-400/50"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                  Deposit Into Wallet
+                </label>
+                <select
+                  value={collectWalletId}
+                  onChange={(e) => setCollectWalletId(e.target.value)}
+                  className="w-full bg-[#1a1c22] border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-400/50"
+                  required
+                >
+                  {wallets.map((w) => (
+                    <option key={w._id} value={w._id} className="bg-[#1a1c22]">
+                      {w.name} ({w.currency} · {formatMoney(w.balance, w.currency)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                  Note (optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Partial transfer, cash repaid"
+                  value={collectNote}
+                  onChange={(e) => setCollectNote(e.target.value)}
+                  className="w-full bg-[#1a1c22] border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-cyan-400/50"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setCollectingTx(null)}
+                  className="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingCollect}
+                  className="flex-1 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  {submittingCollect ? "Saving..." : "Collect / Mark Repaid"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Convert Paid Debt Modal */}
       {convertingTx && (

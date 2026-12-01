@@ -57,6 +57,8 @@ interface WalletContextType {
   setSelectedWalletId: (id: string) => void;
   /** Master wallet list (refreshed from the API). */
   wallets: WalletSummary[];
+  /** True while the initial wallet list is still being loaded. */
+  walletsLoading: boolean;
   setWallets: (wallets: WalletSummary[]) => void;
   /** Force a fresh fetch from the server. */
   refreshWallets: () => void;
@@ -77,6 +79,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     const cached = getCache<WalletSummary[]>(CACHE_KEYS.WALLETS);
     return Array.isArray(cached) ? cached : [];
   });
+  const [walletsLoading, setWalletsLoading] = useState<boolean>(true);
   const [currentUser, setCurrentUser] = useState<CurrentUserSummary | null>(null);
 
   // "ALL" = global/aggregated view; any wallet._id = that specific wallet is active.
@@ -126,11 +129,19 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           }
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        setWalletsLoading(false);
+      });
   }, []);
 
   // Fetch once on mount.
   useEffect(() => {
+    const cached = getCache<WalletSummary[]>(CACHE_KEYS.WALLETS);
+    if (Array.isArray(cached)) {
+      setWalletsState(cached);
+      setWalletsLoading(false);
+    }
     fetchWallets();
   }, [fetchWallets]);
 
@@ -229,6 +240,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         selectedWalletId,
         setSelectedWalletId,
         wallets,
+        walletsLoading,
         setWallets,
         refreshWallets: fetchWallets,
         currentUser,

@@ -29,7 +29,7 @@ import {
   SupportedCurrency,
   getCurrencyDisplayCode,
 } from "@/lib/currency";
-import { getCategoryDisplayName } from "@/lib/categories";
+import { getCategoryDisplayName, isLoanCategory, isDebtCategory } from "@/lib/categories";
 import CategoryIcon from "@/components/ui/CategoryIcon";
 import CategoryPickerModal from "./CategoryPickerModal";
 import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
@@ -40,7 +40,7 @@ import { useWalletContext } from "@/hooks/useWalletContext";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import { CalendarIcon, CustomDatePicker } from "@/components/ui/AppIcons";
 
-type TabType = "EXPENSE" | "INCOME" | "DEBT";
+type TabType = "EXPENSE" | "INCOME" | "DEBT" | "RECEIVABLE";
 
 export default function AddTransactionModal() {
   const router = useRouter();
@@ -126,6 +126,7 @@ export default function AddTransactionModal() {
   const [eventCurrency, setEventCurrency] = useState("");
   const [isEventModalOpen, setIsEventModalOpen] = useState(false);
 
+  const [isTabDescExpanded, setIsTabDescExpanded] = useState(false);
   const [isCategoryPickerOpen, setIsCategoryPickerOpen] = useState(false);
   const [isCurrencyDropdownOpen, setIsCurrencyDropdownOpen] = useState(false);
   const currencyDropdownRef = useRef<HTMLDivElement>(null);
@@ -543,9 +544,13 @@ export default function AddTransactionModal() {
     setSaving(true); setError("");
 
     const trimmedDesc = description.trim();
+    const defaultTitle =
+      activeTab === "RECEIVABLE" && debtParty.trim()
+        ? `Lent to ${debtParty.trim()}`
+        : getCategoryDisplayName(category, subCategory);
     const payload = {
       type: activeTab,
-      title: trimmedDesc || getCategoryDisplayName(category, subCategory),
+      title: trimmedDesc || defaultTitle,
       amount: numericAmount,
       currency,
       category,
@@ -643,19 +648,68 @@ export default function AddTransactionModal() {
               <div className="w-9" />
             </div>
 
-            <div className="px-6 py-2">
-              <div className="grid grid-cols-3 p-1 rounded-2xl bg-[#1b1c21] border border-white/6">
-                {(["EXPENSE", "INCOME", "DEBT"] as const).map((tab) => {
+            <div className="px-6 py-2 space-y-1.5">
+              <div className="grid grid-cols-4 p-1 rounded-2xl bg-[#1b1c21] border border-white/6">
+                {(["EXPENSE", "INCOME", "DEBT", "RECEIVABLE"] as const).map((tab) => {
                   const isActive = activeTab === tab;
-                  const label = tab === "EXPENSE" ? "Expense" : tab === "INCOME" ? "Income" : "Debt/Loan";
+                  const label =
+                    tab === "EXPENSE"
+                      ? "Expense"
+                      : tab === "INCOME"
+                      ? "Income"
+                      : tab === "DEBT"
+                      ? "Debt/Loan"
+                      : "Receivable";
                   return (
-                    <button key={tab} onClick={() => { if (tab === activeTab) return; setActiveTab(tab); setCategory(""); setSubCategory(undefined); setDescription(""); setIsUserManualCategory(false); setIsUserManualDescription(false); setAutoAppliedInfo(null); setCategoryError(false); }}
+                    <button
+                      key={tab}
+                      onClick={() => {
+                        if (tab === activeTab) return;
+                        setActiveTab(tab);
+                        setIsTabDescExpanded(false);
+                        setCategory(tab === "RECEIVABLE" ? "receivable" : "");
+                        setSubCategory(undefined);
+                        setDescription("");
+                        setIsUserManualCategory(false);
+                        setIsUserManualDescription(false);
+                        setAutoAppliedInfo(null);
+                        setCategoryError(false);
+                        if (tab !== "EXPENSE") { setIsSplitMode(false); setSplitItems([]); }
+                      }}
                       className={`py-2 rounded-xl text-xs font-semibold transition-all duration-200 ${isActive ? "bg-[var(--color-primary-subtle)] text-[var(--color-primary-light)] shadow-sm border border-[var(--color-primary-border)]" : "text-slate-400 hover:text-slate-200"}`}>
                       {label}
                     </button>
                   );
                 })}
               </div>
+              {(activeTab === "DEBT" || activeTab === "RECEIVABLE") && (() => {
+                const fullText =
+                  activeTab === "RECEIVABLE"
+                    ? "Receivable: money you lent to someone. Deducts from your wallet now; adds back automatically when you mark it as collected."
+                    : isLoanCategory(category, subCategory)
+                    ? "Loan: money borrowed from someone else. Adds to your wallet now; deducts when you Return Loan."
+                    : isDebtCategory(category, subCategory)
+                    ? "Debt: money you owe to someone. No wallet change now; deducts when you Pay Debt."
+                    : "Debt/Loan: money you owe (Debt) or borrowed (Loan). Choose a sub-category to see how it affects your wallet.";
+                return (
+                  <div className="relative px-1">
+                    <p className={`text-[11px] text-slate-400 leading-relaxed ${isTabDescExpanded ? "whitespace-normal" : "overflow-hidden whitespace-nowrap"}`}>
+                      {fullText}
+                    </p>
+                    {!isTabDescExpanded && (
+                      <button
+                        type="button"
+                        onClick={() => setIsTabDescExpanded(true)}
+                        className="absolute right-0 top-0 bottom-0 flex items-center text-[11px] text-slate-400 focus:outline-none cursor-pointer"
+                        style={{ background: "linear-gradient(to right, transparent, #131418 35%)" }}
+                        aria-label="Read full description"
+                      >
+                        <span className="pl-5">…</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-6 py-3 space-y-5 pb-4">
@@ -676,7 +730,7 @@ export default function AddTransactionModal() {
                   </button>
 
                   {isWalletDropdownOpen && (
-                    <div className="absolute right-0 top-[calc(100%+8px)] z-[85] w-64 bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-fade-in">
+                    <div className="absolute right-0 top-[calc(100%+8px)] z-[85] w-64 glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-fade-in">
                       <div className="max-h-64 overflow-y-auto">
                         {creatableWallets.length === 0 ? (
                           <p className="p-4 text-xs text-slate-400 text-center">No wallets available with create permission</p>
@@ -739,7 +793,7 @@ export default function AddTransactionModal() {
                         <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${isCurrencyDropdownOpen ? "rotate-180" : ""}`} />
                       </button>
                       {isCurrencyDropdownOpen && (
-                        <div className="absolute left-0 top-[calc(100%+6px)] z-[85] w-60 max-h-64 bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
+                        <div className="absolute left-0 top-[calc(100%+6px)] z-[85] w-60 max-h-64 glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
                           {SUPPORTED_CURRENCIES.map((code) => {
                             const info = CURRENCY_INFO[code as SupportedCurrency];
                             const isActive = currency === code;
@@ -804,7 +858,7 @@ export default function AddTransactionModal() {
                     </button>
 
                     {isCurrencyDropdownOpen && (
-                      <div className="absolute left-0 top-[calc(100%+6px)] z-[85] w-60 max-h-64 bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
+                      <div className="absolute left-0 top-[calc(100%+6px)] z-[85] w-60 max-h-64 glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
                         {SUPPORTED_CURRENCIES.map((code) => {
                           const info = CURRENCY_INFO[code as SupportedCurrency];
                           const isActive = currency === code;
@@ -1040,33 +1094,73 @@ export default function AddTransactionModal() {
               </div>
               )}
 
-              {/* Split Receipt Toggle */}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsSplitMode((prev) => !prev);
-                  if (isSplitMode) setSplitItems([]);
-                }}
-                className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-2xl border border-dashed text-xs font-semibold transition-all duration-200 active:scale-[0.98] ${
-                  isSplitMode
-                    ? "border-[var(--color-primary-border)] bg-[var(--color-primary-subtle)] text-[var(--color-primary-light)] hover:brightness-110"
-                    : "border-white/15 bg-transparent text-slate-400 hover:border-[var(--color-primary-border)] hover:bg-[var(--color-primary-subtle)]/40 hover:text-[var(--color-primary-light)]"
-                }`}
-              >
-                <Receipt className="w-3.5 h-3.5" />
-                {isSplitMode ? "✓ Split receipt — tap to disable" : "Split receipt"}
-              </button>
+              {/* Receivable Borrower & Optional Due Date */}
+              {!isSplitMode && activeTab === "RECEIVABLE" && (
+                <div className="space-y-2.5 p-3.5 rounded-2xl bg-cyan-500/5 border border-cyan-500/20">
+                  <div>
+                    <label className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300/80 block mb-1">
+                      Borrower / Person
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Who owes you? (e.g. Alex, Sarah)"
+                      value={debtParty}
+                      onFocus={() => setIsKeypadOpen(false)}
+                      enterKeyHint="done"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          (e.target as HTMLInputElement).blur();
+                        }
+                      }}
+                      onChange={(e) => setDebtParty(e.target.value)}
+                      className="w-full bg-[#1a1c22] border border-white/8 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-cyan-400/40"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Due Date (optional)</label>
+                    <div className="w-full bg-[#1a1c22] border border-white/8 rounded-xl px-2 py-1.5">
+                      <CustomDatePicker
+                        value={debtDueDate}
+                        onChange={setDebtDueDate}
+                        placeholder="Select due date"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
-              {/* Multi-item panel */}
-              {isSplitMode && (
-                <MultiItemPanel
-                  transactionType={activeTab}
-                  currency={currency}
-                  mainCategory={category}
-                  mainSubCategory={subCategory}
-                  items={splitItems}
-                  onChange={setSplitItems}
-                />
+              {/* Split Receipt Toggle — only for Expense */}
+              {activeTab === "EXPENSE" && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsSplitMode((prev) => !prev);
+                      if (isSplitMode) setSplitItems([]);
+                    }}
+                    className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-2xl border border-dashed text-xs font-semibold transition-all duration-200 active:scale-[0.98] ${
+                      isSplitMode
+                        ? "border-[var(--color-primary-border)] bg-[var(--color-primary-subtle)] text-[var(--color-primary-light)] hover:brightness-110"
+                        : "border-white/15 bg-transparent text-slate-400 hover:border-[var(--color-primary-border)] hover:bg-[var(--color-primary-subtle)]/40 hover:text-[var(--color-primary-light)]"
+                    }`}
+                  >
+                    <Receipt className="w-3.5 h-3.5" />
+                    {isSplitMode ? "✓ Split receipt — tap to disable" : "Split receipt"}
+                  </button>
+
+                  {/* Multi-item panel */}
+                  {isSplitMode && (
+                    <MultiItemPanel
+                      transactionType={activeTab}
+                      currency={currency}
+                      mainCategory={category}
+                      mainSubCategory={subCategory}
+                      items={splitItems}
+                      onChange={setSplitItems}
+                    />
+                  )}
+                </>
               )}
 
               {/* Date Row */}
