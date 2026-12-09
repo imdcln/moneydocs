@@ -46,8 +46,11 @@ import {
   TransactionIssue,
   isLoanCategory,
   isDebtCategory,
+  isClaimableCategory,
 } from "@/lib/categories";
 import WalletSwitcher from "@/components/admin/WalletSwitcher";
+import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
+import { CustomKeypadDrawer, safeEvaluateMath } from "@/components/admin/CustomKeypad";
 import { useWalletContext } from "@/hooks/useWalletContext";
 import { useToast } from "@/components/ui/Toast";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
@@ -65,6 +68,7 @@ const ShareWalletModal = dynamic(() => import("@/components/admin/ShareWalletMod
 const OnboardingSpotlight = dynamic(() => import("@/components/transactions/OnboardingSpotlight"));
 const ConfettiEffect = dynamic(() => import("@/components/transactions/ConfettiEffect"));
 const ConvertDebtModal = dynamic(() => import("@/components/transactions/ConvertDebtModal"));
+const ConvertClaimableModal = dynamic(() => import("@/components/transactions/ConvertClaimableModal"));
 
 const ONBOARDING_STEPS: SpotlightStep[] = [
   {
@@ -244,15 +248,44 @@ export default function TransactionsClient({
   const [showOnlyIssues, setShowOnlyIssues] = useState(false);
   const [convertingTx, setConvertingTx] = useState<Transaction | null>(null);
   const [isConvertModalOpen, setIsConvertModalOpen] = useState(false);
+  const [convertingClaimableTx, setConvertingClaimableTx] = useState<Transaction | null>(null);
+  const [isConvertClaimableModalOpen, setIsConvertClaimableModalOpen] = useState(false);
 
   // Receivables summary & Collect modal state
-  const [showReceivablesPanel, setShowReceivablesPanel] = useState(true);
-  const [receivableFilter, setReceivableFilter] = useState<"ALL" | "OPEN" | "SETTLED">("ALL");
+  const [showReceivablesPanel, setShowReceivablesPanel] = useState(false);
+  const [receivableFilter, setReceivableFilter] = useState<"ALL" | "LENT" | "CLAIMABLE">("ALL");
+  const [deletingReceivableTx, setDeletingReceivableTx] = useState<Transaction | null>(null);
+  const [isDeletingReceivable, setIsDeletingReceivable] = useState(false);
   const [collectingTx, setCollectingTx] = useState<Transaction | null>(null);
   const [collectAmount, setCollectAmount] = useState("");
   const [collectWalletId, setCollectWalletId] = useState("");
   const [collectNote, setCollectNote] = useState("");
   const [submittingCollect, setSubmittingCollect] = useState(false);
+  const [isCollectKeypadOpen, setIsCollectKeypadOpen] = useState(false);
+  const [isCollectWalletDropdownOpen, setIsCollectWalletDropdownOpen] = useState(false);
+  const collectWalletDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isCollectWalletDropdownOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        collectWalletDropdownRef.current &&
+        !collectWalletDropdownRef.current.contains(e.target as Node)
+      ) {
+        setIsCollectWalletDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [isCollectWalletDropdownOpen]);
+
+  const formatCollectDisplayAmount = (val: string): string => {
+    if (!val) return "0";
+    if (/[+\-\u00d7\u00f7*/]/.test(val)) return val;
+    const parts = val.split(".");
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return parts.join(".");
+  };
 
   // Currency switcher state (matching user image dropdown)
   const [selectedDisplayCurrency, setSelectedDisplayCurrency] = useState<string | null>(null);
@@ -341,7 +374,8 @@ export default function TransactionsClient({
     }
 
     if (initialUserCurrency) {
-      setCache(CACHE_KEYS.USER, { baseCurrency: initialUserCurrency }, CACHE_TTL.USER);
+      const existingUser = getCache<Record<string, unknown>>(CACHE_KEYS.USER) || {};
+      setCache(CACHE_KEYS.USER, { ...existingUser, baseCurrency: initialUserCurrency }, CACHE_TTL.USER);
     } else {
       const cachedUser = getCache<{ baseCurrency: string }>(CACHE_KEYS.USER);
       if (cachedUser?.baseCurrency) {
@@ -571,8 +605,10 @@ export default function TransactionsClient({
       } else if (tx.type === "EXPENSE") {
         out += amt;
       } else if (tx.type === "RECEIVABLE") {
-        // Lending out deducts from wallet; collected repayments add cash back
-        out += amt;
+        // Lending out deducts from wallet; Claimable does not. Collected repayments add cash back.
+        if (!isClaimableCategory(tx.category, tx.subCategory)) {
+          out += amt;
+        }
         if (tx.debtPayments && tx.debtPayments.length > 0) {
           tx.debtPayments.forEach((p) => {
             inf += amountToViewCurrency(p.amount, p.currency || tx.currency);
@@ -653,7 +689,9 @@ export default function TransactionsClient({
       } else if (tx.type === "EXPENSE") {
         groups[key].netDay -= amt;
       } else if (tx.type === "RECEIVABLE") {
-        groups[key].netDay -= amt;
+        if (!isClaimableCategory(tx.category, tx.subCategory)) {
+          groups[key].netDay -= amt;
+        }
         if (tx.debtPayments && tx.debtPayments.length > 0) {
           tx.debtPayments.forEach((p) => {
             groups[key].netDay += amountToViewCurrency(p.amount, p.currency || tx.currency);
@@ -787,6 +825,8 @@ export default function TransactionsClient({
     let totalOwedToUser = 0;
     let openCount = 0;
     let settledCount = 0;
+    let lentCount = 0;
+    let claimableCount = 0;
 
     scopeTxs.forEach((tx) => {
       const person = (tx.debtParty || tx.withPeople?.[0] || "Unknown Person").trim() || "Unknown Person";
@@ -815,6 +855,11 @@ export default function TransactionsClient({
       byPerson[key].totalLent += lentView;
       byPerson[key].totalCollected += collectedView;
       byPerson[key].totalOwed += owedView;
+      if (isClaimableCategory(tx.category, tx.subCategory)) {
+        claimableCount += 1;
+      } else {
+        lentCount += 1;
+      }
       if (isSettled) {
         byPerson[key].settledCount += 1;
         settledCount += 1;
@@ -845,10 +890,26 @@ export default function TransactionsClient({
       totalCount: scopeTxs.length,
       openCount,
       settledCount,
+      lentCount,
+      claimableCount,
       totalOwedToUser,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transactions, selectedWalletId, searchQuery, viewCurrency, rates]);
+
+  const visibleReceivableGroups = useMemo(() => {
+    return receivableSummary.groups
+      .map((personGroup) => {
+        const visibleItems = personGroup.items.filter((tx) => {
+          const isClaimable = isClaimableCategory(tx.category, tx.subCategory);
+          if (receivableFilter === "LENT") return !isClaimable;
+          if (receivableFilter === "CLAIMABLE") return isClaimable;
+          return true;
+        });
+        return { ...personGroup, visibleItems };
+      })
+      .filter((g) => g.visibleItems.length > 0);
+  }, [receivableSummary.groups, receivableFilter]);
 
   const openCollectModal = (tx: Transaction) => {
     const repaid = Number(tx.debtRepaidAmount) || 0;
@@ -864,12 +925,16 @@ export default function TransactionsClient({
     setCollectAmount(String(remaining));
     setCollectWalletId(defaultWid);
     setCollectNote("");
+    setIsCollectKeypadOpen(false);
+    setIsCollectWalletDropdownOpen(false);
   };
 
-  const handleCollectSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCollectSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!collectingTx) return;
-    const numAmt = Number(collectAmount);
+    setIsCollectKeypadOpen(false);
+    const evaluated = safeEvaluateMath(collectAmount);
+    const numAmt = Number(evaluated);
     if (isNaN(numAmt) || !isFinite(numAmt) || numAmt <= 0) {
       toast("Enter a valid repayment amount.", "error");
       return;
@@ -878,6 +943,7 @@ export default function TransactionsClient({
       toast("Select a wallet to receive the repayment.", "error");
       return;
     }
+    const isClaimable = isClaimableCategory(collectingTx.category, collectingTx.subCategory);
     setSubmittingCollect(true);
     try {
       const res = await fetch(`/api/finance/transactions/${collectingTx._id}/payments`, {
@@ -887,7 +953,7 @@ export default function TransactionsClient({
           amount: numAmt,
           walletId: collectWalletId,
           date: new Date().toISOString(),
-          note: collectNote.trim() || "Receivable collected",
+          note: collectNote.trim() || (isClaimable ? "Receivable claimed" : "Receivable collected"),
         }),
       });
       const data = await res.json();
@@ -901,10 +967,22 @@ export default function TransactionsClient({
         );
       }
       await refreshWallets();
-      toast("Repayment collected into wallet!", "success");
+      toast(isClaimable ? "Receivable claimed into wallet!" : "Repayment collected into wallet!", "success");
       setCollectingTx(null);
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("transaction-added"));
+      }
+      router.refresh();
+
+      if (isClaimable && data.transaction) {
+        const updatedRepaid = Number(data.transaction.debtRepaidAmount) || 0;
+        const updatedRemaining = Math.max(0, (data.transaction.amount || 0) - updatedRepaid);
+        if (updatedRemaining <= 0 || data.transaction.debtStatus === "PAID") {
+          setTimeout(() => {
+            setConvertingClaimableTx(data.transaction);
+            setIsConvertClaimableModalOpen(true);
+          }, 350);
+        }
       }
     } catch {
       toast("Network error while collecting repayment.", "error");
@@ -960,14 +1038,51 @@ export default function TransactionsClient({
         body: JSON.stringify({ ids: selectedTxIds }),
       });
       if (res.ok) {
+        const deletedCount = selectedTxIds.length;
         setSelectedTxIds([]);
         setIsBulkDeleteMode(false);
         setShowBulkDeleteConfirm(false);
         fetchTransactions();
         fetchWallets();
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("transaction-added"));
+        }
+        router.refresh();
+        toast(
+          deletedCount === 1
+            ? "Transaction deleted — balances & budgets updated"
+            : `${deletedCount} transactions deleted — balances & budgets updated`,
+          "info"
+        );
       }
     } catch {
       toast("Failed to delete transactions", "error");
+    }
+  };
+
+  const handleDeleteReceivable = async () => {
+    if (!deletingReceivableTx || isDeletingReceivable) return;
+    setIsDeletingReceivable(true);
+    try {
+      const res = await fetch(`/api/finance/transactions/${deletingReceivableTx._id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setDeletingReceivableTx(null);
+        fetchTransactions();
+        fetchWallets();
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("transaction-added"));
+        }
+        router.refresh();
+        toast("Receivable deleted — balances updated", "info");
+      } else {
+        toast("Failed to delete receivable", "error");
+      }
+    } catch {
+      toast("Failed to delete receivable", "error");
+    } finally {
+      setIsDeletingReceivable(false);
     }
   };
 
@@ -1002,7 +1117,7 @@ export default function TransactionsClient({
       {/* Toast Alert */}
       {syncToast && (
         <div
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 text-white font-bold text-xs rounded-full shadow-xl flex items-center gap-2 animate-bounce"
+          className="fixed top-[calc(1rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-[60] px-4 py-2 text-white font-bold text-xs rounded-full shadow-xl flex items-center gap-2 animate-bounce"
           style={{ backgroundColor: "var(--color-primary)", boxShadow: "var(--color-primary-glow)" }}
         >
           <Check className="w-4 h-4" />
@@ -1078,7 +1193,7 @@ export default function TransactionsClient({
               </button>
 
               {optionsMenuOpen && (
-                <div className="absolute right-0 top-[calc(100%+6px)] z-[60] w-56 bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl py-2 divide-y divide-white/6 animate-fade-in text-sm text-slate-200">
+                <div className="absolute right-0 top-[calc(100%+6px)] z-[60] w-56 glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl py-2 divide-y divide-white/6 animate-fade-in text-sm text-slate-200">
                   <div className="py-1">
                     {/* 1. Select time range */}
                     <div className="relative">
@@ -1279,7 +1394,7 @@ export default function TransactionsClient({
           </button>
 
           {currencyDropdownOpen && (
-            <div className="absolute top-[calc(100%+6px)] left-1/2 -translate-x-1/2 z-[70] w-60 max-h-64 bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
+            <div className="absolute top-[calc(100%+6px)] left-1/2 -translate-x-1/2 z-[70] w-60 max-h-64 glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
               {SUPPORTED_CURRENCIES.map((code) => {
                 const info = CURRENCY_INFO[code];
                 const isSelected =
@@ -1460,9 +1575,6 @@ export default function TransactionsClient({
               <div className="min-w-0">
                 <p className="text-white text-xs font-bold flex items-center gap-2">
                   <span>Receivables · Owed to You</span>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/5 text-slate-300">
-                    {receivableSummary.openCount} open · {receivableSummary.settledCount} settled
-                  </span>
                 </p>
                 <p className="text-[11px] text-cyan-300 font-bold mt-0.5">
                   Total Owed: {formatMoney(receivableSummary.totalOwedToUser, viewCurrency)}
@@ -1480,41 +1592,102 @@ export default function TransactionsClient({
 
           {showReceivablesPanel && (
             <div className="p-3 space-y-3">
-              {/* Open vs Settled filter */}
+              {/* All / Lent / Claimable filter */}
               <div className="flex items-center gap-1.5">
-                {(["ALL", "OPEN", "SETTLED"] as const).map((f) => (
+                {(["ALL", "LENT", "CLAIMABLE"] as const).map((f) => (
                   <button
                     key={f}
                     type="button"
                     onClick={() => setReceivableFilter(f)}
                     className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
                       receivableFilter === f
-                        ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/30"
+                        ? f === "CLAIMABLE"
+                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                          : "bg-cyan-500/20 text-cyan-300 border border-cyan-500/30"
                         : "bg-white/5 text-slate-400 hover:text-slate-200 border border-transparent"
                     }`}
                   >
-                    {f === "ALL" ? `All (${receivableSummary.totalCount})` : f === "OPEN" ? `Open (${receivableSummary.openCount})` : `Settled (${receivableSummary.settledCount})`}
+                    {f === "ALL"
+                      ? `All (${receivableSummary.totalCount})`
+                      : f === "LENT"
+                      ? `Lent (${receivableSummary.lentCount})`
+                      : `Claimable (${receivableSummary.claimableCount})`}
                   </button>
                 ))}
               </div>
 
               {/* Grouped by Person */}
-              <div className="space-y-2.5">
-                {receivableSummary.groups
-                  .filter((g) => {
-                    if (receivableFilter === "OPEN") return g.openCount > 0;
-                    if (receivableFilter === "SETTLED") return g.settledCount > 0;
-                    return true;
-                  })
-                  .map((personGroup) => {
-                    const visibleItems = personGroup.items.filter((tx) => {
-                      const repaid = Number(tx.debtRepaidAmount) || 0;
-                      const isSettled = tx.debtStatus === "PAID" || repaid >= tx.amount;
-                      if (receivableFilter === "OPEN") return !isSettled;
-                      if (receivableFilter === "SETTLED") return isSettled;
-                      return true;
-                    });
-                    if (visibleItems.length === 0) return null;
+              {visibleReceivableGroups.length === 0 ? (
+                (() => {
+                  const emptyConfig = {
+                    ALL: {
+                      title: "No receivables yet",
+                      description: "Money owed to you or pending claims will appear here.",
+                      accent: "bg-cyan-500/10 border-cyan-500/20 text-cyan-400",
+                      Icon: HandCoins,
+                    },
+                    LENT: {
+                      title: "No lent receivables",
+                      description: "Money you've lent to friends or family will appear here.",
+                      accent: "bg-cyan-500/10 border-cyan-500/20 text-cyan-400",
+                      Icon: HandCoins,
+                    },
+                    CLAIMABLE: {
+                      title: "No claimable receivables",
+                      description: "Pending reimbursements, refunds, or claimable items will appear here.",
+                      accent: "bg-emerald-500/10 border-emerald-500/20 text-emerald-400",
+                      Icon: Sparkles,
+                    },
+                  }[receivableFilter];
+                  const EmptyIcon = emptyConfig.Icon;
+
+                  return (
+                    <div className="rounded-xl bg-[#181a20]/70 border border-dashed border-white/10 px-4 py-6 text-center animate-fade-in">
+                      <div
+                        className={`w-10 h-10 rounded-xl border mx-auto mb-2.5 flex items-center justify-center ${emptyConfig.accent}`}
+                      >
+                        <EmptyIcon className="w-5 h-5" />
+                      </div>
+                      <p className="text-xs font-bold text-white">{emptyConfig.title}</p>
+                      <p className="text-[11px] text-slate-400 mt-1 max-w-[260px] mx-auto leading-relaxed">
+                        {emptyConfig.description}
+                      </p>
+                      {receivableFilter !== "ALL" && receivableSummary.totalCount > 0 && (
+                        <div className="mt-3 flex items-center justify-center gap-2">
+                          {receivableFilter === "CLAIMABLE" && receivableSummary.lentCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setReceivableFilter("LENT")}
+                              className="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/25 transition-colors cursor-pointer"
+                            >
+                              View Lent ({receivableSummary.lentCount})
+                            </button>
+                          )}
+                          {receivableFilter === "LENT" && receivableSummary.claimableCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setReceivableFilter("CLAIMABLE")}
+                              className="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/25 transition-colors cursor-pointer"
+                            >
+                              View Claimable ({receivableSummary.claimableCount})
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setReceivableFilter("ALL")}
+                            className="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 transition-colors cursor-pointer"
+                          >
+                            Show All ({receivableSummary.totalCount})
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()
+              ) : (
+                <div className="space-y-2.5">
+                  {visibleReceivableGroups.map((personGroup) => {
+                    const { visibleItems } = personGroup;
                     const isPersonSettled = personGroup.openCount === 0;
                     const initial = (personGroup.person[0] || "P").toUpperCase();
 
@@ -1542,7 +1715,7 @@ export default function TransactionsClient({
                                 </span>
                               </div>
                               <p className="text-[10px] text-slate-400">
-                                {personGroup.items.length} item{personGroup.items.length > 1 ? "s" : ""} · Lent {formatMoney(personGroup.totalLent, viewCurrency)}
+                                {personGroup.items.length} item{personGroup.items.length > 1 ? "s" : ""} · Total {formatMoney(personGroup.totalLent, viewCurrency)}
                               </p>
                             </div>
                           </div>
@@ -1560,6 +1733,12 @@ export default function TransactionsClient({
                             const remaining = Math.max(0, tx.amount - repaid);
                             const isSettled = tx.debtStatus === "PAID" || remaining <= 0;
                             const isPartial = !isSettled && repaid > 0;
+                            const isClaimable = isClaimableCategory(tx.category, tx.subCategory);
+                            const redundantLentTitle = `lent to ${personGroup.person.toLowerCase()}`;
+                            const displayTitle =
+                              !tx.title || tx.title.trim().toLowerCase() === redundantLentTitle
+                                ? getCategoryDisplayName(tx.category, tx.subCategory)
+                                : tx.title;
                             return (
                               <div
                                 key={tx._id}
@@ -1568,42 +1747,77 @@ export default function TransactionsClient({
                               >
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1.5 flex-wrap">
-                                    <p className="text-xs font-semibold text-white truncate">{tx.title}</p>
+                                    <p className="text-xs font-semibold text-white truncate">{displayTitle}</p>
                                     <span
                                       className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
                                         isSettled
                                           ? "bg-emerald-500/15 text-emerald-300"
                                           : isPartial
                                           ? "bg-amber-500/15 text-amber-300"
+                                          : isClaimable
+                                          ? "bg-emerald-500/15 text-emerald-300"
                                           : "bg-cyan-500/15 text-cyan-300"
                                       }`}
                                     >
-                                      {isSettled ? "Settled" : isPartial ? "Partial" : "Open"}
+                                      {isSettled ? "Settled" : isPartial ? "Partial" : isClaimable ? "Claimable" : "Open"}
                                     </span>
                                   </div>
                                   <p className="text-[10px] text-slate-400 mt-0.5">
                                     {tx.date ? new Date(tx.date).toLocaleDateString() : ""}
                                     {tx.debtDueDate ? ` · Due ${new Date(tx.debtDueDate).toLocaleDateString()}` : ""}
-                                    {isPartial ? ` · Collected ${formatMoney(repaid, tx.currency)}` : ""}
+                                    {isPartial ? ` · ${isClaimable ? "Claimed" : "Collected"} ${formatMoney(repaid, tx.currency)}` : ""}
                                   </p>
                                 </div>
                                 <div className="flex items-center gap-2 flex-shrink-0">
                                   <div className="text-right">
-                                    <p className={`text-xs font-bold ${isSettled ? "line-through text-slate-500" : "text-cyan-400"}`}>
+                                    <p className={`text-xs font-bold ${isSettled ? "line-through text-slate-500" : isClaimable ? "text-emerald-400" : "text-cyan-400"}`}>
                                       {formatMoney(isSettled ? tx.amount : remaining, tx.currency)}
                                     </p>
                                   </div>
-                                  {!isSettled && (
+                                  {!isSettled ? (
                                     <button
                                       type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         openCollectModal(tx);
                                       }}
-                                      className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/30 text-cyan-300 text-[10px] font-bold transition-colors cursor-pointer"
+                                      className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold transition-colors cursor-pointer ${
+                                        isClaimable
+                                          ? "bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-500/30 text-emerald-300"
+                                          : "bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-500/30 text-cyan-300"
+                                      }`}
                                     >
-                                      Collect / Mark Repaid
+                                      {isClaimable ? "Claim" : "Collect"}
                                     </button>
+                                  ) : (
+                                    <div className="flex items-center gap-1.5">
+                                      {isClaimable && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setConvertingClaimableTx(tx);
+                                            setIsConvertClaimableModalOpen(true);
+                                          }}
+                                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 transition-colors cursor-pointer"
+                                        >
+                                          <Sparkles className="w-2.5 h-2.5" />
+                                          Convert to Income
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setDeletingReceivableTx(tx);
+                                        }}
+                                        aria-label="Delete settled receivable"
+                                        title="Delete settled receivable"
+                                        className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-400 hover:text-red-300 transition-colors cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
                                   )}
                                 </div>
                               </div>
@@ -1613,7 +1827,8 @@ export default function TransactionsClient({
                       </div>
                     );
                   })}
-              </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1799,6 +2014,7 @@ export default function TransactionsClient({
                     const remaining = Math.max(0, tx.amount - repaid);
                     const isDebtPaid = tx.type === "DEBT" && (repaid >= tx.amount || tx.debtStatus === "PAID");
                     const isReceivable = tx.type === "RECEIVABLE";
+                    const isClaimable = isReceivable && isClaimableCategory(tx.category, tx.subCategory);
                     const isReceivableSettled = isReceivable && (repaid >= tx.amount || tx.debtStatus === "PAID");
 
                     return (
@@ -1849,44 +2065,37 @@ export default function TransactionsClient({
                             </div>
                             <div className="flex items-center gap-2 text-[11px] text-slate-400 flex-wrap">
                               <span>{tx.date ? new Date(tx.date).toLocaleDateString() : "No date"}</span>
-                              {tx.withPeople && tx.withPeople.length > 0 && (
+                              {!isReceivable && tx.withPeople && tx.withPeople.length > 0 && (
                                 <span>• with {tx.withPeople.join(", ")}</span>
+                              )}
+                              {isReceivable && tx.debtParty && (
+                                <span className={isClaimable ? "text-emerald-300/90 font-medium" : "text-cyan-300/90 font-medium"}>
+                                  • {isClaimable ? "From" : "To"}: {tx.debtParty}
+                                </span>
+                              )}
+                              {isReceivable && !isReceivableSettled && (
+                                <span className="text-slate-400">
+                                  • {repaid > 0 ? `${isClaimable ? "Claimed" : "Collected"} ${formatMoney(repaid, tx.currency)} · ` : ""}Remaining {formatMoney(remaining, tx.currency)}
+                                </span>
+                              )}
+                              {isClaimable && isReceivableSettled && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConvertingClaimableTx(tx);
+                                    setIsConvertClaimableModalOpen(true);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition-colors cursor-pointer"
+                                >
+                                  <Sparkles className="w-2.5 h-2.5" />
+                                  Convert to Income
+                                </button>
                               )}
                               {issues.length > 0 && (
                                 <span className="text-amber-400 font-semibold">• Tap to fix</span>
                               )}
                             </div>
-                            {isReceivable && (
-                              <div className="mt-1 pt-1 border-t border-white/5 flex items-center gap-1.5 text-[11px] flex-wrap">
-                                {tx.debtParty && (
-                                  <span className="text-cyan-300/90 font-medium">To: {tx.debtParty} •</span>
-                                )}
-                                {isReceivableSettled ? (
-                                  <span className="text-emerald-400 font-semibold flex items-center gap-1">
-                                    <Check className="w-3 h-3" />
-                                    <span>Settled ({formatMoney(repaid, tx.currency)})</span>
-                                  </span>
-                                ) : (
-                                  <>
-                                    <span className="text-cyan-300/90 font-medium">
-                                      {repaid > 0
-                                        ? `Collected: ${formatMoney(repaid, tx.currency)} • Owed: ${formatMoney(remaining, tx.currency)}`
-                                        : `Open • Owed: ${formatMoney(remaining, tx.currency)}`}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openCollectModal(tx);
-                                      }}
-                                      className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 transition-colors cursor-pointer"
-                                    >
-                                      Collect / Mark Repaid
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            )}
                             {tx.type === "DEBT" && (
                               <div className="mt-1 pt-1 border-t border-white/5 flex items-center gap-1.5 text-[11px] flex-wrap">
                                 {isDebtPaid ? (
@@ -1930,21 +2139,37 @@ export default function TransactionsClient({
                             )}
                           </div>
                         </div>
-                        <div className="text-right">
+                        <div className="text-right flex flex-col items-end gap-1 flex-shrink-0">
                           <span
                             className={`text-xs font-bold ${
                               isDebtPaid || isReceivableSettled
                                 ? "line-through text-slate-500 opacity-70"
-                                : tx.type === "INCOME" || (tx.type === "DEBT" && isLoan)
+                                : tx.type === "INCOME" || (tx.type === "DEBT" && isLoan) || isClaimable
                                 ? "text-sky-400"
                                 : isReceivable
                                 ? "text-cyan-400"
                                 : "text-red-400"
                             }`}
                           >
-                            {tx.type === "INCOME" || (tx.type === "DEBT" && isLoan) ? "+" : "-"}
+                            {tx.type === "INCOME" || (tx.type === "DEBT" && isLoan) || isClaimable ? "+" : "-"}
                             {formatMoney(convertedAmt, viewCurrency)}
                           </span>
+                          {isReceivable && !isReceivableSettled && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openCollectModal(tx);
+                              }}
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition-colors cursor-pointer ${
+                                isClaimable
+                                  ? "bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/30"
+                                  : "bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border-cyan-500/30"
+                              }`}
+                            >
+                              {isClaimable ? "Claim" : "Collect"}
+                            </button>
+                          )}
                           {(isDebtPaid || isReceivableSettled) && (
                             <p className="text-[10px] text-[var(--color-primary-light)] font-bold">
                               ✓ {isReceivableSettled ? "Settled" : isLoan ? "Returned" : "Paid"}
@@ -2005,6 +2230,7 @@ export default function TransactionsClient({
                     const remaining = Math.max(0, tx.amount - repaid);
                     const isDebtPaid = tx.type === "DEBT" && (repaid >= tx.amount || tx.debtStatus === "PAID");
                     const isReceivable = tx.type === "RECEIVABLE";
+                    const isClaimable = isReceivable && isClaimableCategory(tx.category, tx.subCategory);
                     const isReceivableSettled = isReceivable && (repaid >= tx.amount || tx.debtStatus === "PAID");
 
                     const convertedAmt = toViewCurrency(tx);
@@ -2068,12 +2294,13 @@ export default function TransactionsClient({
                               ))}
                             </div>
                             {tx.title &&
-                              tx.title !== getCategoryDisplayName(tx.category, tx.subCategory) && (
+                              tx.title !== getCategoryDisplayName(tx.category, tx.subCategory) &&
+                              !(isReceivable && tx.debtParty && tx.title.trim().toLowerCase() === `lent to ${tx.debtParty.trim().toLowerCase()}`) && (
                                 <p className="text-slate-400 text-xs truncate max-w-[170px]">
                                   {tx.title}
                                 </p>
                               )}
-                            {tx.withPeople && tx.withPeople.length > 0 && (
+                            {!isReceivable && tx.withPeople && tx.withPeople.length > 0 && (
                               <p className="text-[11px] text-slate-400">
                                 with {tx.withPeople.join(", ")}
                               </p>
@@ -2083,34 +2310,48 @@ export default function TransactionsClient({
                                 <span>Tap to fix this transaction</span>
                               </p>
                             )}
-                            {isReceivable && (
-                              <div className="mt-1 pt-1 border-t border-white/5 flex items-center gap-1.5 text-[11px] flex-wrap">
+                            {isReceivable && (tx.debtParty || !isReceivableSettled) && (
+                              <div className="mt-0.5 flex items-center gap-1.5 text-[11px] flex-wrap">
                                 {tx.debtParty && (
-                                  <span className="text-cyan-300/90 font-medium">To: {tx.debtParty} •</span>
-                                )}
-                                {isReceivableSettled ? (
-                                  <span className="text-emerald-400 font-semibold flex items-center gap-1">
-                                    <Check className="w-3 h-3" />
-                                    <span>Settled ({formatMoney(repaid, tx.currency)})</span>
+                                  <span className={isClaimable ? "text-emerald-300/90 font-medium" : "text-cyan-300/90 font-medium"}>
+                                    {isClaimable ? "From" : "To"}: {tx.debtParty}
                                   </span>
-                                ) : (
-                                  <>
-                                    <span className="text-cyan-300/90 font-medium">
-                                      {repaid > 0
-                                        ? `Collected: ${formatMoney(repaid, tx.currency)} • Owed: ${formatMoney(remaining, tx.currency)}`
-                                        : `Open • Owed: ${formatMoney(remaining, tx.currency)}`}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openCollectModal(tx);
-                                      }}
-                                      className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 transition-colors cursor-pointer"
-                                    >
-                                      Collect / Mark Repaid
-                                    </button>
-                                  </>
+                                )}
+                                {!isReceivableSettled && (
+                                  <span className="text-slate-400">
+                                    {tx.debtParty ? "• " : ""}
+                                    {repaid > 0
+                                      ? `${isClaimable ? "Claimed" : "Collected"} ${formatMoney(repaid, tx.currency)} · Remaining ${formatMoney(remaining, tx.currency)}`
+                                      : `Remaining ${formatMoney(remaining, tx.currency)}`}
+                                  </span>
+                                )}
+                                {isClaimable && isReceivableSettled && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setConvertingClaimableTx(tx);
+                                      setIsConvertClaimableModalOpen(true);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition-colors cursor-pointer"
+                                  >
+                                    <Sparkles className="w-2.5 h-2.5" />
+                                    Convert to Income
+                                  </button>
+                                )}
+                                {isClaimable && isReceivableSettled && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setConvertingClaimableTx(tx);
+                                      setIsConvertClaimableModalOpen(true);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition-colors cursor-pointer"
+                                  >
+                                    <Sparkles className="w-2.5 h-2.5" />
+                                    Convert to Income
+                                  </button>
                                 )}
                               </div>
                             )}
@@ -2158,12 +2399,12 @@ export default function TransactionsClient({
                           </div>
                         </div>
 
-                        <div className="text-right">
+                        <div className="text-right flex flex-col items-end gap-1 flex-shrink-0">
                           <p
                             className={`text-sm font-bold tracking-tight ${
                               isDebtPaid || isReceivableSettled
                                 ? "line-through text-slate-500 opacity-70"
-                                : isIncome || (tx.type === "DEBT" && isLoan)
+                                : isIncome || (tx.type === "DEBT" && isLoan) || isClaimable
                                 ? "text-sky-400"
                                 : isReceivable
                                 ? "text-cyan-400"
@@ -2172,9 +2413,25 @@ export default function TransactionsClient({
                                 : "text-amber-400"
                             }`}
                           >
-                            {isIncome || (tx.type === "DEBT" && isLoan) ? "+" : isExpense || isReceivable ? "-" : ""}
+                            {isIncome || (tx.type === "DEBT" && isLoan) || isClaimable ? "+" : isExpense || isReceivable ? "-" : ""}
                             {formatMoney(convertedAmt, viewCurrency)}
                           </p>
+                          {isReceivable && !isReceivableSettled && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openCollectModal(tx);
+                              }}
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition-colors cursor-pointer ${
+                                isClaimable
+                                  ? "bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/30"
+                                  : "bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border-cyan-500/30"
+                              }`}
+                            >
+                              {isClaimable ? "Claim" : "Collect"}
+                            </button>
+                          )}
                           {(isDebtPaid || isReceivableSettled) && (
                             <p className="text-[10px] text-[var(--color-primary-light)] font-bold">
                               ✓ {isReceivableSettled ? "Settled" : isLoan ? "Returned" : "Paid"}
@@ -2182,7 +2439,7 @@ export default function TransactionsClient({
                           )}
                           {showOriginal && (
                             <p className="text-[10px] text-slate-500">
-                              {isExpense || isReceivable ? "-" : isIncome || (tx.type === "DEBT" && isLoan) ? "+" : ""}
+                              {isExpense || (isReceivable && !isClaimable) ? "-" : isIncome || (tx.type === "DEBT" && isLoan) || isClaimable ? "+" : ""}
                               {formatMoney(tx.amount, tx.currency)}
                             </p>
                           )}
@@ -2260,6 +2517,45 @@ export default function TransactionsClient({
         </div>
       )}
 
+      {/* Delete Settled Receivable Confirmation Modal */}
+      {deletingReceivableTx && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-black/80 backdrop-blur-sm"
+            onClick={() => !isDeletingReceivable && setDeletingReceivableTx(null)}
+          />
+          <div className="relative z-10 w-full max-w-sm bg-[#1a1c24] border border-white/10 rounded-3xl p-6 shadow-2xl text-center space-y-4">
+            <div className="w-12 h-12 rounded-full bg-red-500/10 text-red-400 flex items-center justify-center mx-auto">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="text-white text-base font-bold">Delete settled receivable?</h3>
+              <p className="text-slate-400 text-xs mt-1">
+                This receivable will be permanently removed and wallet balances will be rolled back.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              <button
+                type="button"
+                disabled={isDeletingReceivable}
+                onClick={() => setDeletingReceivableTx(null)}
+                className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingReceivable}
+                onClick={handleDeleteReceivable}
+                className="w-full py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-colors shadow-lg shadow-red-600/30 cursor-pointer disabled:opacity-50"
+              >
+                {isDeletingReceivable ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Celebratory Confetti & Toast */}
       {showCelebration && (
         <ConfettiEffect
@@ -2271,7 +2567,7 @@ export default function TransactionsClient({
 
       {showCelebrationToast && (
         <div
-          className="fixed top-6 left-1/2 -translate-x-1/2 z-[80] w-[calc(100vw-32px)] max-w-md sm:w-auto flex items-center gap-3.5 px-4 sm:px-5 py-3 rounded-2xl bg-[#1a1c24]/95 border border-[var(--color-primary-border)] text-[var(--color-primary-light)] shadow-2xl backdrop-blur-xl animate-fade-in"
+          className="fixed top-[calc(1.5rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-[80] w-[calc(100vw-32px)] max-w-md sm:w-auto flex items-center gap-3.5 px-4 sm:px-5 py-3 rounded-2xl bg-[#1a1c24]/95 border border-[var(--color-primary-border)] text-[var(--color-primary-light)] shadow-2xl backdrop-blur-xl animate-fade-in"
           style={{
             boxShadow: "0 12px 30px -6px var(--color-primary-glow, rgba(0,0,0,0.5))",
           }}
@@ -2302,112 +2598,231 @@ export default function TransactionsClient({
         padding={10}
       />
 
-      {/* Collect / Mark Repaid Modal */}
-      {collectingTx && (
-        <div className="fixed inset-0 z-[85] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
-          <div className="w-full max-w-md bg-[#14161c] border border-white/10 rounded-3xl p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-bold text-white">Collect / Mark Repaid</h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  From {collectingTx.debtParty || collectingTx.withPeople?.[0] || "Borrower"} · Remaining{" "}
-                  <strong className="text-cyan-300">
-                    {formatMoney(
-                      Math.max(0, collectingTx.amount - (Number(collectingTx.debtRepaidAmount) || 0)),
-                      collectingTx.currency
-                    )}
-                  </strong>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCollectingTx(null)}
-                className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {/* Collect / Claim Receivable Modal */}
+      {collectingTx && (() => {
+        const isCollectingClaimable = isClaimableCategory(collectingTx.category, collectingTx.subCategory);
+        const remainingCollectAmt = Math.max(0, collectingTx.amount - (Number(collectingTx.debtRepaidAmount) || 0));
+        const selectedCollectWallet = wallets.find((w) => w._id === collectWalletId) || wallets[0];
+        const selectedWalletMeta = selectedCollectWallet
+          ? CURRENCY_INFO[selectedCollectWallet.currency as SupportedCurrency]
+          : null;
 
-            <form onSubmit={handleCollectSubmit} className="space-y-3.5">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-semibold text-slate-400">
-                    Amount Collected ({collectingTx.currency})
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCollectAmount(
-                        String(Math.max(0, collectingTx.amount - (Number(collectingTx.debtRepaidAmount) || 0)))
-                      )
-                    }
-                    className="text-[10px] font-bold text-cyan-300 hover:underline cursor-pointer"
-                  >
-                    Full Remaining
-                  </button>
+        return (
+          <div className="fixed inset-0 z-[85] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+            <div className="w-full max-w-md bg-[#14161c] border border-white/10 rounded-3xl p-5 space-y-4 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-white">
+                    {isCollectingClaimable ? "Claim Receivable" : "Collect / Mark Repaid"}
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    From {collectingTx.debtParty || collectingTx.withPeople?.[0] || (isCollectingClaimable ? "Source" : "Borrower")} · Remaining{" "}
+                    <strong className={isCollectingClaimable ? "text-emerald-300" : "text-cyan-300"}>
+                      {formatMoney(remainingCollectAmt, collectingTx.currency)}
+                    </strong>
+                  </p>
                 </div>
-                <input
-                  type="number"
-                  step="any"
-                  min="0.01"
-                  value={collectAmount}
-                  onChange={(e) => setCollectAmount(e.target.value)}
-                  className="w-full bg-[#1a1c22] border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-400/50"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                  Deposit Into Wallet
-                </label>
-                <select
-                  value={collectWalletId}
-                  onChange={(e) => setCollectWalletId(e.target.value)}
-                  className="w-full bg-[#1a1c22] border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-400/50"
-                  required
-                >
-                  {wallets.map((w) => (
-                    <option key={w._id} value={w._id} className="bg-[#1a1c22]">
-                      {w.name} ({w.currency} · {formatMoney(w.balance, w.currency)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                  Note (optional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Partial transfer, cash repaid"
-                  value={collectNote}
-                  onChange={(e) => setCollectNote(e.target.value)}
-                  className="w-full bg-[#1a1c22] border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-cyan-400/50"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setCollectingTx(null)}
-                  className="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-bold transition-colors cursor-pointer"
+                  onClick={() => {
+                    setIsCollectKeypadOpen(false);
+                    setIsCollectWalletDropdownOpen(false);
+                    setCollectingTx(null);
+                  }}
+                  className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 cursor-pointer"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingCollect}
-                  className="flex-1 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
-                >
-                  {submittingCollect ? "Saving..." : "Collect / Mark Repaid"}
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-            </form>
+
+              <form onSubmit={handleCollectSubmit} className="space-y-3.5">
+                {/* Amount with Custom Keypad */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-semibold text-slate-400">
+                      {isCollectingClaimable ? "Amount Claimed" : "Amount Collected"} ({getCurrencyDisplayCode(collectingTx.currency)})
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCollectAmount(String(remainingCollectAmt));
+                        setIsCollectKeypadOpen(true);
+                      }}
+                      className="text-[10px] font-bold text-cyan-300 hover:underline cursor-pointer"
+                    >
+                      Full Remaining
+                    </button>
+                  </div>
+                  <div
+                    onClick={() => {
+                      setIsCollectWalletDropdownOpen(false);
+                      setIsCollectKeypadOpen(true);
+                    }}
+                    className={`bg-[#1a1c22] border rounded-2xl px-3.5 py-3 flex items-center gap-2.5 cursor-text transition-colors ${
+                      isCollectKeypadOpen ? "border-cyan-400/60" : "border-white/10"
+                    }`}
+                  >
+                    <span className="px-2 py-0.5 rounded-lg bg-white/10 text-slate-300 text-[11px] font-bold flex-shrink-0">
+                      {getCurrencyDisplayCode(collectingTx.currency)}
+                    </span>
+                    <div className="flex-1 relative">
+                      <input
+                        type="text"
+                        inputMode="none"
+                        readOnly
+                        value={formatCollectDisplayAmount(collectAmount)}
+                        placeholder="0"
+                        className="w-full bg-transparent text-xl font-bold text-white outline-none placeholder-slate-600 cursor-text select-none"
+                      />
+                      {isCollectKeypadOpen && (
+                        <span className="absolute right-0 top-1/2 -translate-y-1/2 w-0.5 h-6 bg-cyan-400 animate-pulse rounded-full" />
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Custom Wallet Dropdown */}
+                <div className="relative" ref={collectWalletDropdownRef}>
+                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                    Deposit Into Wallet
+                  </label>
+                  <div
+                    onClick={() => {
+                      setIsCollectKeypadOpen(false);
+                      setIsCollectWalletDropdownOpen((v) => !v);
+                    }}
+                    className="bg-[#1a1c22] border border-white/10 hover:border-white/20 rounded-2xl p-3 flex items-center justify-between cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <WalletTypeIcon type={selectedCollectWallet?.type} size="md" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          {selectedWalletMeta && (
+                            <CurrencyFlag
+                              flag={selectedWalletMeta.flag}
+                              code={selectedCollectWallet?.currency}
+                              className="text-xs"
+                            />
+                          )}
+                          <p className="text-white font-semibold text-sm truncate">
+                            {selectedCollectWallet?.name || "Select wallet"}
+                          </p>
+                        </div>
+                        {selectedCollectWallet && (
+                          <p className="text-[11px] text-slate-400">
+                            {getCurrencyDisplayCode(selectedCollectWallet.currency)} · {formatMoney(selectedCollectWallet.balance, selectedCollectWallet.currency)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 text-cyan-300 text-xs font-semibold px-2.5 py-1 rounded-xl bg-white/5">
+                      <span>Change</span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                          isCollectWalletDropdownOpen ? "rotate-180" : ""
+                        }`}
+                      />
+                    </div>
+                  </div>
+
+                  {isCollectWalletDropdownOpen && (
+                    <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-[95] glass-popup bg-[#1c1d27] border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-fade-in max-h-56 overflow-y-auto">
+                      {wallets.map((w) => {
+                        const isActive = collectWalletId === w._id;
+                        const meta = CURRENCY_INFO[w.currency as SupportedCurrency];
+                        return (
+                          <button
+                            key={w._id}
+                            type="button"
+                            onClick={() => {
+                              setCollectWalletId(w._id);
+                              setIsCollectWalletDropdownOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between px-4 py-3 text-sm transition-colors cursor-pointer ${
+                              isActive
+                                ? "bg-cyan-500/15 text-cyan-300"
+                                : "text-slate-300 hover:bg-white/5"
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <CurrencyFlag
+                                flag={meta?.flag ?? "💳"}
+                                code={w.currency}
+                                className="text-base"
+                              />
+                              <div className="text-left min-w-0">
+                                <p className="font-semibold text-sm truncate">{w.name}</p>
+                                <p className="text-[11px] text-slate-400">
+                                  {getCurrencyDisplayCode(w.currency)} · {formatMoney(w.balance, w.currency)}
+                                </p>
+                              </div>
+                            </div>
+                            {isActive && <Check className="w-4 h-4 text-cyan-300 flex-shrink-0 ml-2" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                    Note (optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={isCollectingClaimable ? "e.g. Salary received, refund credited" : "e.g. Partial transfer, cash repaid"}
+                    value={collectNote}
+                    onFocus={() => setIsCollectKeypadOpen(false)}
+                    onChange={(e) => setCollectNote(e.target.value)}
+                    className="w-full bg-[#1a1c22] border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-cyan-400/50"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCollectKeypadOpen(false);
+                      setIsCollectWalletDropdownOpen(false);
+                      setCollectingTx(null);
+                    }}
+                    className="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingCollect}
+                    className={`flex-1 py-2.5 rounded-xl text-slate-950 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer ${
+                      isCollectingClaimable ? "bg-emerald-500 hover:bg-emerald-400" : "bg-cyan-500 hover:bg-cyan-400"
+                    }`}
+                  >
+                    {submittingCollect ? "Saving..." : isCollectingClaimable ? "Claim Receivable" : "Collect / Mark Repaid"}
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <CustomKeypadDrawer
+              isOpen={isCollectKeypadOpen}
+              onClose={() => setIsCollectKeypadOpen(false)}
+              title="Amount"
+              currencyCode={getCurrencyDisplayCode(collectingTx.currency)}
+              displayValue={formatCollectDisplayAmount(collectAmount) || "0"}
+              value={collectAmount.replace(/,/g, "")}
+              onChange={(val) => setCollectAmount(val)}
+              onSubmit={() => {
+                if (/[+\-×÷*/]/.test(collectAmount)) {
+                  setCollectAmount(safeEvaluateMath(collectAmount.replace(/,/g, "")));
+                } else {
+                  setIsCollectKeypadOpen(false);
+                }
+              }}
+            />
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Convert Paid Debt Modal */}
       {convertingTx && (
@@ -2426,6 +2841,29 @@ export default function TransactionsClient({
             if (typeof window !== "undefined") {
               window.dispatchEvent(new Event("transaction-added"));
             }
+            router.refresh();
+          }}
+        />
+      )}
+
+      {/* Convert Claimed Receivable Modal */}
+      {convertingClaimableTx && (
+        <ConvertClaimableModal
+          isOpen={isConvertClaimableModalOpen}
+          onClose={() => {
+            setIsConvertClaimableModalOpen(false);
+            setConvertingClaimableTx(null);
+          }}
+          transaction={convertingClaimableTx as any}
+          onConverted={(updatedTx) => {
+            setTransactions((prev) =>
+              prev.map((t) => (t._id === updatedTx._id ? { ...t, ...updatedTx } : t))
+            );
+            toast("Claimable successfully converted to income transaction!", "success");
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new Event("transaction-added"));
+            }
+            router.refresh();
           }}
         />
       )}

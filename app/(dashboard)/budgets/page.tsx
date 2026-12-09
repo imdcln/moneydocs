@@ -19,7 +19,7 @@ import { useToast } from "@/components/ui/Toast";
 import { EmptyBudgetIllustration } from "@/components/ui/AppIcons";
 import CategoryIcon, { AllCategoriesGlobeGraphic } from "@/components/ui/CategoryIcon";
 import { getCategoryDisplayName } from "@/lib/categories";
-import { type BudgetPeriodType, getDaysBetween, getBudgetCategoryIcons, getBudgetDisplayName } from "@/lib/budgetUtils";
+import { type BudgetPeriodType, calculateBudgetStats, getBudgetCategoryIcons, getBudgetDisplayName } from "@/lib/budgetUtils";
 import BudgetCategoryIcons from "@/components/admin/budget/BudgetCategoryIcons";
 import AddBudgetModal from "@/components/admin/budget/AddBudgetModal";
 import WalletSwitcher from "@/components/admin/WalletSwitcher";
@@ -229,26 +229,16 @@ function DraggableBudgetCard({
 }) {
   const controls = useDragControls();
   const isOver = budget.spent > budget.amountLimit;
-  const startObj = new Date(budget.startDate);
-  let endObj = new Date(budget.endDate);
-  if (
-    (budget.periodType === "MONTH" || !budget.periodType) &&
-    endObj.getDate() === 1 &&
-    endObj.getMonth() !== startObj.getMonth()
-  ) {
-    endObj = new Date(startObj.getFullYear(), startObj.getMonth() + 1, 0, 23, 59, 59, 999);
-  }
-  const totalDays = getDaysBetween(startObj, endObj);
   const now = new Date();
-  const daysPassed = Math.max(
-    0,
-    Math.min(
-      totalDays,
-      Math.round((now.getTime() - startObj.getTime()) / 86400000) + 1
-    )
+  const stats = calculateBudgetStats(
+    budget.amountLimit,
+    budget.spent,
+    budget.startDate,
+    budget.endDate,
+    now
   );
-  const todayPercent = Math.min(95, Math.max(5, (daysPassed / totalDays) * 100));
-  const isBudgetFinished = now > endObj;
+  const todayPercent = Math.min(95, Math.max(5, (stats.daysPassed / stats.totalDays) * 100));
+  const isBudgetFinished = stats.isFinished;
 
   const innerContent = (
     <div
@@ -547,6 +537,17 @@ export default function BudgetsPage() {
     Promise.resolve().then(fetchBudgets);
   }, [monthYear, selectedWalletId, pageMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const fetchBudgetsRef = useRef(fetchBudgets);
+  fetchBudgetsRef.current = fetchBudgets;
+
+  useEffect(() => {
+    const onTxChanged = () => {
+      fetchBudgetsRef.current();
+    };
+    window.addEventListener("transaction-added", onTxChanged);
+    return () => window.removeEventListener("transaction-added", onTxChanged);
+  }, []);
+
   // Float the reorder action bar when it scrolls out of view
   useEffect(() => {
     if (!isReordering) {
@@ -748,7 +749,7 @@ export default function BudgetsPage() {
             </button>
 
             {showModeDropdown && (
-              <div className="absolute right-0 top-11 w-52 bg-[#1a1d27] border border-white/10 rounded-2xl shadow-2xl z-50 overflow-hidden">
+              <div className="absolute right-0 top-11 w-52 glass-popup bg-[#1a1d27] border border-white/10 rounded-2xl shadow-2xl z-50 overflow-hidden">
                 {pageMode === "running" ? (
                   <>
                     <button
@@ -890,7 +891,7 @@ export default function BudgetsPage() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
             transition={{ duration: 0.2, ease: "easeOut" }}
-            className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-2.5rem)] max-w-lg"
+            className="fixed top-[calc(1rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-2.5rem)] max-w-lg"
           >
             <div className="p-3.5 rounded-2xl bg-[#1b1c23]/95 border border-white/15 backdrop-blur-md flex items-center justify-between shadow-2xl">
               <div className="flex items-center gap-2.5 min-w-0 mr-2">
@@ -1359,7 +1360,7 @@ export default function BudgetsPage() {
       {/* "You're all set!" Toast Banner */}
       {showCelebrationToast && (
         <div
-          className="fixed top-6 left-1/2 -translate-x-1/2 z-[80] w-[calc(100vw-32px)] max-w-md sm:w-auto flex items-center gap-3.5 px-4 sm:px-5 py-3 rounded-2xl bg-[#1a1c24]/95 border border-[var(--color-primary-border)] text-[var(--color-primary-light)] shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-top duration-300"
+          className="fixed top-[calc(1.5rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-[80] w-[calc(100vw-32px)] max-w-md sm:w-auto flex items-center gap-3.5 px-4 sm:px-5 py-3 rounded-2xl bg-[#1a1c24]/95 border border-[var(--color-primary-border)] text-[var(--color-primary-light)] shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-top duration-300"
           style={{
             boxShadow: "0 12px 30px -6px var(--color-primary-glow, rgba(0,0,0,0.5))",
           }}

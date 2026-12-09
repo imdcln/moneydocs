@@ -15,7 +15,7 @@ import {
   DEFAULT_OWNER_PERMISSIONS,
   DEFAULT_VIEWER_PERMISSIONS,
 } from "@/lib/walletPermissions";
-import { getCache, setCache, CACHE_KEYS, CACHE_TTL } from "@/lib/clientCache";
+import { getCache, setCache, invalidateCache, CACHE_KEYS, CACHE_TTL } from "@/lib/clientCache";
 
 export interface WalletMemberSummary {
   email: string;
@@ -104,7 +104,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const fetchWallets = useCallback(() => {
-    fetch("/api/finance/wallets")
+    fetch("/api/finance/wallets", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
         const list: WalletSummary[] = d.wallets ?? [];
@@ -183,6 +183,20 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     window.addEventListener("wallet-default-changed", handler);
     return () => window.removeEventListener("wallet-default-changed", handler);
   }, [fetchWallets, setSelectedWalletId]);
+
+  // Refresh wallets and invalidate stale client caches whenever a transaction is added, edited, or deleted.
+  useEffect(() => {
+    const onTransactionChanged = () => {
+      invalidateCache(
+        CACHE_KEYS.WALLETS,
+        "moneydocs_transactions",
+        "moneydocs_budgets_initial"
+      );
+      fetchWallets();
+    };
+    window.addEventListener("transaction-added", onTransactionChanged);
+    return () => window.removeEventListener("transaction-added", onTransactionChanged);
+  }, [fetchWallets]);
 
   const setWallets = useCallback((list: WalletSummary[]) => {
     setWalletsState(list);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence, Reorder, useDragControls } from "framer-motion";
@@ -32,7 +32,7 @@ import {
 } from "@/lib/currency";
 import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
 import { WALLET_TYPE_OPTIONS, getWalletTypeConfig } from "@/lib/walletTypes";
-import CustomKeypad, { safeEvaluateMath } from "@/components/admin/CustomKeypad";
+import CustomKeypad, { formatKeypadDisplay, safeEvaluateMath } from "@/components/admin/CustomKeypad";
 import { useToast } from "@/components/ui/Toast";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import PageLoading from "@/components/ui/PageLoading";
@@ -277,7 +277,7 @@ export default function WalletsPage() {
         .catch(() => null) as Promise<{
         user?: { id?: string; email?: string; baseCurrency?: string };
       } | null>,
-      fetch("/api/finance/wallets")
+      fetch("/api/finance/wallets", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null) as Promise<{ wallets?: WalletItem[] } | null>,
     ]).then(([userData, walletData]) => {
@@ -291,6 +291,20 @@ export default function WalletsPage() {
       }
       setLoading(false);
     });
+
+    const onTxChanged = () => {
+      fetch("/api/finance/wallets")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((walletData) => {
+          if (Array.isArray(walletData?.wallets)) {
+            setWallets(walletData.wallets);
+            setCache(CACHE_KEYS.WALLETS, walletData.wallets, CACHE_TTL.WALLETS);
+          }
+        })
+        .catch(() => {});
+    };
+    window.addEventListener("transaction-added", onTxChanged);
+    return () => window.removeEventListener("transaction-added", onTxChanged);
   }, []);
 
   useEffect(() => {
@@ -330,40 +344,72 @@ export default function WalletsPage() {
   const defaultWallets = displayedWallets.filter((w) => Boolean(w.isDefault));
   const draggableWallets = displayedWallets.filter((w) => !w.isDefault);
 
-  const handleReorder = async (newOrder: WalletItem[]) => {
+  const reorderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingWalletIdsRef = useRef<string[] | null>(null);
+
+  const persistWalletOrder = useCallback(
+    async (walletIds: string[]) => {
+      try {
+        const res = await fetch("/api/finance/wallets/reorder", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ walletIds }),
+          keepalive: true,
+        });
+        if (!res.ok) {
+          throw new Error("Failed to save wallet order");
+        }
+      } catch {
+        toast("Failed to save wallet order", "error");
+      }
+    },
+    [toast]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (reorderTimerRef.current) {
+        clearTimeout(reorderTimerRef.current);
+        reorderTimerRef.current = null;
+        if (pendingWalletIdsRef.current) {
+          const ids = pendingWalletIdsRef.current;
+          pendingWalletIdsRef.current = null;
+          void persistWalletOrder(ids);
+        }
+      }
+    };
+  }, [persistWalletOrder]);
+
+  const handleReorder = (newOrder: WalletItem[]) => {
     const otherWallets =
       activeTab === "ACTIVE"
         ? sortedWallets.filter((w) => Boolean(w.archived))
         : sortedWallets.filter((w) => !w.archived);
 
-    const pinnedDefaults = defaultWallets.map((w, index) => ({ ...w, order: index }));
-    const reorderedSubset = newOrder.map((w, index) => ({
-      ...w,
-      order: pinnedDefaults.length + index,
-    }));
-    const activeOrdered = [...pinnedDefaults, ...reorderedSubset];
-    const merged =
+    const activeOrdered = [...defaultWallets, ...newOrder];
+    const mergedRaw =
       activeTab === "ACTIVE"
         ? [...activeOrdered, ...otherWallets]
         : [...otherWallets, ...activeOrdered];
+    const merged = mergedRaw.map((w, index) => ({ ...w, order: index }));
 
     setWallets(merged);
     setCache(CACHE_KEYS.WALLETS, merged, CACHE_TTL.WALLETS);
     setContextWallets(merged);
 
-    try {
-      const reorderPayload = activeOrdered.map((w) => ({
-        id: w._id,
-        order: w.order,
-      }));
-      await fetch("/api/finance/wallets/reorder", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ wallets: reorderPayload }),
-      });
-    } catch {
-      toast("Failed to save wallet order", "error");
+    const walletIds = merged.map((w) => w._id);
+    pendingWalletIdsRef.current = walletIds;
+    if (reorderTimerRef.current) {
+      clearTimeout(reorderTimerRef.current);
     }
+    reorderTimerRef.current = setTimeout(() => {
+      reorderTimerRef.current = null;
+      const idsToSave = pendingWalletIdsRef.current;
+      pendingWalletIdsRef.current = null;
+      if (idsToSave) {
+        void persistWalletOrder(idsToSave);
+      }
+    }, 200);
   };
 
   const handleCreate = async () => {
@@ -699,7 +745,7 @@ export default function WalletsPage() {
                   top: menuPosition.top,
                   right: menuPosition.right,
                 }}
-                className="z-[99] w-52 bg-[#22242c] border border-white/10 rounded-2xl shadow-2xl py-1.5 animate-fade-in divide-y divide-white/6 text-xs font-semibold"
+                className="z-[99] w-52 glass-popup bg-[#22242c] border border-white/10 rounded-2xl shadow-2xl py-1.5 animate-fade-in divide-y divide-white/6 text-xs font-semibold"
               >
                 <div className="py-1">
                   {!targetWallet.isDefault && !targetWallet.archived && (
@@ -894,7 +940,7 @@ export default function WalletsPage() {
                         </button>
 
                         {isCreateTypeDropdownOpen && (
-                          <div className="absolute left-0 top-[calc(100%+6px)] z-[85] w-72 max-h-60 bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
+                          <div className="absolute left-0 top-[calc(100%+6px)] z-[85] w-72 max-h-60 glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
                             {WALLET_TYPE_OPTIONS.map((opt) => {
                               const isSelected = type === opt.value;
                               return (
@@ -960,7 +1006,7 @@ export default function WalletsPage() {
                         </button>
 
                         {isCreateCurrencyDropdownOpen && (
-                          <div className="absolute right-0 top-[calc(100%+6px)] z-[85] w-64 max-h-60 bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
+                          <div className="absolute right-0 top-[calc(100%+6px)] z-[85] w-64 max-h-60 glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
                             {SUPPORTED_CURRENCIES.map((code) => {
                               const info = CURRENCY_INFO[code as SupportedCurrency];
                               const isSelected = currency === code;
@@ -1031,7 +1077,7 @@ export default function WalletsPage() {
                       {getCurrencyDisplayCode(currency)}
                     </span>
                     <span className="text-xl font-extrabold tracking-tight text-white">
-                      {balance ? formatThousands(balance) : "0"}
+                      {formatKeypadDisplay(balance)}
                     </span>
                   </div>
                 </div>
@@ -1191,7 +1237,7 @@ export default function WalletsPage() {
                     {getCurrencyDisplayCode(currency)}
                   </span>
                   <span className="text-2xl font-extrabold text-[#29b6f6] tracking-tight">
-                    {balance ? formatThousands(balance) : "0"}
+                    {formatKeypadDisplay(balance)}
                   </span>
                 </div>
               </div>

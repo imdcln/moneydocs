@@ -112,6 +112,11 @@
   box-sizing: border-box;
 }
 
+html {
+  scroll-padding-top: env(safe-area-inset-top, 0px);
+  scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+}
+
 body {
   background-color: var(--bg-primary);
   color: var(--text-primary);
@@ -154,6 +159,10 @@ body {
 }
 
 /* Safe area padding utilities */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -215,11 +224,11 @@ body {
 }
 
 [data-translucent="true"] {
-  --glass-surface-card: rgba(12, 16, 24, 0.34);
+  --glass-surface-card: rgba(12, 16, 24, 0.62);
   --glass-surface-card-gradient: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.08) 0%,
-    rgba(12, 16, 24, 0.34) 55%,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(12, 16, 24, 0.62) 55%,
     rgba(255, 255, 255, 0.025) 100%
   );
   --glass-surface-nested: rgba(255, 255, 255, 0.055);
@@ -244,7 +253,7 @@ body {
   background-color: transparent;
 }
 
-/* Deep dark moody canvas with subtle theme-tinted ambient depth */
+/* Deep dark moody canvas with spread-out, slowly drifting ambient lights */
 [data-translucent="true"] .translucent-ambient-bg {
   display: block;
   position: fixed;
@@ -253,17 +262,44 @@ body {
   pointer-events: none;
   overflow: hidden;
   background-color: #06080d;
-  background-image:
-    radial-gradient(
-      55% 45% at 15% 10%,
-      color-mix(in oklab, var(--color-primary) 13%, transparent) 0%,
-      transparent 70%
-    ),
-    radial-gradient(
-      50% 45% at 85% 85%,
-      color-mix(in oklab, var(--color-primary-dark) 12%, transparent) 0%,
-      transparent 72%
-    );
+  isolation: isolate;
+}
+
+[data-translucent="true"] .translucent-ambient-light {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  mix-blend-mode: plus-lighter;
+  background: radial-gradient(
+    circle closest-side,
+    color-mix(in oklab, var(--ambient-tint) 22%, transparent) 0%,
+    color-mix(in oklab, var(--ambient-tint-outer) 12%, transparent) 38%,
+    color-mix(in oklab, var(--ambient-tint-outer) 4%, transparent) 66%,
+    transparent 100%
+  );
+  transform: translate3d(var(--tx-0, 8vw), var(--ty-0, 6vh), 0)
+    scale(var(--s-0, 1));
+  @media (prefers-reduced-motion: no-preference) {
+    will-change: transform;
+    animation: ambient-light-drift var(--ambient-duration, 64s) ease-in-out infinite;
+  }
+}
+
+@keyframes ambient-light-drift {
+  0%, 100% {
+    transform: translate3d(var(--tx-0), var(--ty-0), 0) scale(var(--s-0));
+  }
+  25% {
+    transform: translate3d(var(--tx-1), var(--ty-1), 0) scale(var(--s-1));
+  }
+  50% {
+    transform: translate3d(var(--tx-2), var(--ty-2), 0) scale(var(--s-2));
+  }
+  75% {
+    transform: translate3d(var(--tx-3), var(--ty-3), 0) scale(var(--s-3));
+  }
 }
 
 /* Elevation 1: Base Cards & Panels (sheer glassmorphism with crisp specular rim) */
@@ -326,6 +362,8 @@ body {
 [data-translucent="true"] .money-card .money-card,
 [data-translucent="true"] .money-card .bg-\[\#16171b\],
 [data-translucent="true"] .money-card .bg-\[\#141519\],
+[data-translucent="true"] .bg-\[\#141519\] .bg-\[\#171920\],
+[data-translucent="true"] .bg-\[\#141519\] .bg-\[\#141519\],
 [data-translucent="true"] .fixed .bg-\[\#16171b\] .bg-\[\#16171b\],
 [data-translucent="true"] .fixed .bg-\[\#13151b\] .bg-\[\#171920\],
 [data-translucent="true"] .fixed .bg-\[\#16181e\] .bg-\[\#181a22\] {
@@ -386,28 +424,29 @@ body {
 
 /* Elevation 5: Floating dropdown popups / context menus (strongest blur — above all surfaces) */
 /* Use .glass-popup on any absolute/fixed small dropdown that floats above page content */
-[data-translucent="true"] .glass-popup {
-  background-color: rgba(8, 11, 18, 0.74);
+[data-translucent="true"] .glass-popup,
+[data-translucent="true"] .fixed .glass-popup {
+  background-color: rgba(10, 13, 20, 0.88);
   background-image: linear-gradient(
     145deg,
-    rgba(255, 255, 255, 0.11) 0%,
-    rgba(8, 11, 18, 0.74) 60%,
-    rgba(255, 255, 255, 0.04) 100%
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(10, 13, 20, 0.88) 55%,
+    rgba(10, 13, 20, 0.92) 100%
   );
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
-  backdrop-filter: blur(28px) saturate(190%);
-  border-color: rgba(255, 255, 255, 0.24);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  backdrop-filter: blur(28px) saturate(185%);
+  border-color: rgba(255, 255, 255, 0.22);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
     inset 0 -1px 0 rgba(255, 255, 255, 0.06),
-    0 24px 60px -8px rgba(0, 0, 0, 0.82),
+    0 24px 60px -8px rgba(0, 0, 0, 0.86),
     0 0 0 0.5px rgba(255, 255, 255, 0.10);
 }
 
 /* Row hover / active inside glass-popup — keep surface opaque enough for readability */
 [data-translucent="true"] .glass-popup button:hover,
 [data-translucent="true"] .glass-popup a:hover {
-  background-color: rgba(255, 255, 255, 0.07) !important;
+  background-color: rgba(255, 255, 255, 0.08) !important;
 }
 
 /* Dividers inside glass-popup */

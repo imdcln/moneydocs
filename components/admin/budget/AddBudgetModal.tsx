@@ -26,7 +26,7 @@ import {
   getBudgetCategoryIcons,
 } from "@/lib/budgetUtils";
 import BudgetCategoryIcons from "./BudgetCategoryIcons";
-import { CustomKeypadDrawer, safeEvaluateMath } from "@/components/admin/CustomKeypad";
+import { CustomKeypadDrawer, formatKeypadDisplay, safeEvaluateMath } from "@/components/admin/CustomKeypad";
 import SelectTimeRangeModal from "./SelectTimeRangeModal";
 import SelectCategoryModal, { CategoryKey } from "./SelectCategoryModal";
 
@@ -409,7 +409,7 @@ export default function AddBudgetModal({
                       {displayCurrencyCode}
                     </span>
                     <span className="text-2xl font-bold tracking-tight" style={{ color: "var(--color-primary-light)" }}>
-                      {formatThousands(rawAmount) || "0"}
+                      {formatKeypadDisplay(rawAmount)}
                     </span>
                   </div>
                 </div>
@@ -537,7 +537,7 @@ export default function AddBudgetModal({
             onClose={() => setIsKeypadOpen(false)}
             title="Amount"
             currencyCode={displayCurrencyCode}
-            displayValue={formatThousands(rawAmount) || "0"}
+            displayValue={formatKeypadDisplay(rawAmount)}
             value={rawAmount}
             onChange={(val) => setRawAmount(val)}
             onSubmit={handleKeypadSubmit}

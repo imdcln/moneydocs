@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { Delete, ChevronRight } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -29,6 +30,24 @@ export interface CustomKeypadProps {
   submitOnMathEvaluate?: boolean;
   /** Value to set when Clear (C / Delete) is pressed (default: "") */
   clearValue?: string;
+}
+
+/**
+ * Formats a numeric or math expression string for display in CustomKeypad.
+ * Preserves math operators (+, -, ×, ÷, *, /) and trailing decimals while
+ * adding thousands separators to numeric segments.
+ */
+export function formatKeypadDisplay(val: string): string {
+  if (!val) return "0";
+  const tokens = val.split(/([+\-×÷*/])/);
+  return tokens
+    .map((token) => {
+      if (!token || /^[+\-×÷*/]$/.test(token)) return token;
+      const parts = token.split(".");
+      parts[0] = parts[0].replace(/\D/g, "").replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+      return parts.length > 1 ? `${parts[0]}.${parts[1]}` : parts[0];
+    })
+    .join("");
 }
 
 /**
@@ -169,7 +188,7 @@ export default function CustomKeypad({
     if (["+", "-", "×", "÷"].includes(key)) {
       if (!value) return;
       const lastChar = value[value.length - 1];
-      if (["+", "-", "×", "÷"].includes(lastChar)) {
+      if (["+", "-", "×", "÷", "*", "/"].includes(lastChar)) {
         onChange(value.slice(0, -1) + key);
       } else {
         onChange(value + key);
@@ -513,7 +532,7 @@ export function CustomKeypadDrawer({
     }
   }, [isOpen]);
 
-  return (
+  const drawerContent = (
     <AnimatePresence>
       {isOpen && (
         <>
@@ -548,7 +567,7 @@ export function CustomKeypadDrawer({
                   </span>
                 )}
                 <span className={`text-2xl font-extrabold tracking-tight ${valueColorClassName}`}>
-                  {displayValue ?? (value || "0")}
+                  {displayValue ?? formatKeypadDisplay(value)}
                 </span>
               </div>
             </div>
@@ -571,4 +590,7 @@ export function CustomKeypadDrawer({
       )}
     </AnimatePresence>
   );
+
+  if (typeof document === "undefined") return null;
+  return createPortal(drawerContent, document.body);
 }

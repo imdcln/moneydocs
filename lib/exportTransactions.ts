@@ -5,7 +5,7 @@ import {
   convertCurrency,
   getCurrencyDisplayCode,
 } from "@/lib/currency";
-import { getCategoryDisplayName, isLoanCategory } from "@/lib/categories";
+import { getCategoryDisplayName, isLoanCategory, isClaimableCategory } from "@/lib/categories";
 
 export interface ExportTransactionRow {
   _id: string;
@@ -78,8 +78,9 @@ export function computeTransactionCashflowContribution(
     return { inflow: 0, outflow: toTarget(safeAmount, txCurrency) };
   }
   if (tx.type === "RECEIVABLE") {
+    const isClaimable = isClaimableCategory(tx.category, tx.subCategory);
     let inf = 0;
-    const out = toTarget(safeAmount, txCurrency);
+    const out = isClaimable ? 0 : toTarget(safeAmount, txCurrency);
     if (tx.debtPayments && tx.debtPayments.length > 0) {
       for (const p of tx.debtPayments) {
         inf += toTarget(Number(p.amount) || 0, p.currency || txCurrency);

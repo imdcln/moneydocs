@@ -50,7 +50,8 @@ function extractBestSubCategory(records: TxRecordSummary[]): string | undefined 
 function extractBestDescription(
   records: TxRecordSummary[],
   category: string,
-  subCategory?: string
+  subCategory?: string,
+  minLatestDate?: Date
 ): string | undefined {
   if (!Array.isArray(records) || records.length === 0) return undefined;
 
@@ -88,10 +89,12 @@ function extractBestDescription(
     }
   }
 
-  const sortedDescs = Object.entries(descCounts).sort((a, b) => {
-    if (b[1].count !== a[1].count) return b[1].count - a[1].count;
-    return b[1].latestDate.getTime() - a[1].latestDate.getTime();
-  });
+  const sortedDescs = Object.entries(descCounts)
+    .filter(([, info]) => !minLatestDate || info.latestDate >= minLatestDate)
+    .sort((a, b) => {
+      if (b[1].count !== a[1].count) return b[1].count - a[1].count;
+      return b[1].latestDate.getTime() - a[1].latestDate.getTime();
+    });
 
   return sortedDescs.length > 0 ? sortedDescs[0][0] : undefined;
 }
@@ -105,6 +108,9 @@ export async function GET(req: NextRequest) {
   const amountParam = searchParams.get("amount");
   const currencyParam = searchParams.get("currency");
   const typeParam = searchParams.get("type");
+
+  const oneMonthAgo = new Date();
+  oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
 
   await connectDB();
 
@@ -152,8 +158,8 @@ export async function GET(req: NextRequest) {
           latestDate: { $max: "$date" },
         },
       },
-      // Frequency requirement: must have at least 3 transactions
-      { $match: { count: { $gte: 3 } } },
+      // Frequency requirement: must have at least 3 transactions and be used within the last 1 month
+      { $match: { count: { $gte: 3 }, latestDate: { $gte: oneMonthAgo } } },
       // Prefer the category with the most recent transaction, tie-break by highest frequency
       { $sort: { latestDate: -1, count: -1 } },
       { $limit: 1 },
@@ -165,7 +171,7 @@ export async function GET(req: NextRequest) {
 
     const top = stats[0];
     const bestSubCategory = extractBestSubCategory(top.records);
-    const bestDescription = extractBestDescription(top.records, top._id, bestSubCategory);
+    const bestDescription = extractBestDescription(top.records, top._id, bestSubCategory, oneMonthAgo);
 
     return NextResponse.json({
       suggestion: {
@@ -206,8 +212,8 @@ export async function GET(req: NextRequest) {
         latestDate: { $max: "$date" },
       },
     },
-    // Must have at least 3 transactions
-    { $match: { count: { $gte: 3 } } },
+    // Must have at least 3 transactions and be used within the last 1 month
+    { $match: { count: { $gte: 3 }, latestDate: { $gte: oneMonthAgo } } },
     // Sort by amount, then most recent transaction first, tie-break by highest count
     { $sort: { "_id.amount": 1, latestDate: -1, count: -1 } },
   ]);
@@ -227,7 +233,7 @@ export async function GET(req: NextRequest) {
     // Since items are sorted with most recent transaction first for each amount, the first occurrence wins
     if (!suggestions[amtKey]) {
       const bestSubCategory = extractBestSubCategory(item.records);
-      const bestDescription = extractBestDescription(item.records, item._id.category, bestSubCategory);
+      const bestDescription = extractBestDescription(item.records, item._id.category, bestSubCategory, oneMonthAgo);
 
       suggestions[amtKey] = {
         category: item._id.category,

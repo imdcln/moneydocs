@@ -133,7 +133,21 @@ export function getStandardPeriodOptions(refDate = new Date()): PeriodOption[] {
 }
 
 /**
- * Compute the next consecutive period dates for repeating budgets
+ * Infer the client's UTC offset (in ms) from a period start date and its expected UTC midnight.
+ * Falls back to 0 if the offset is outside valid UTC timezone bounds (-12h to +14h).
+ */
+function inferUtcOffsetMs(start: Date, expectedUtcMidnightMs: number): number {
+  const rawOffset = start.getTime() - expectedUtcMidnightMs;
+  if (Math.abs(rawOffset) <= 14 * 3600 * 1000) {
+    return rawOffset;
+  }
+  return 0;
+}
+
+/**
+ * Compute the next consecutive period dates for repeating budgets.
+ * Uses UTC math + inferred client offset so server timezone (e.g. UTC on Vercel)
+ * never shifts client-created periods into the wrong month/quarter/year.
  */
 export function getNextPeriodRange(
   periodType: BudgetPeriodType,
@@ -142,44 +156,52 @@ export function getNextPeriodRange(
 ): { startDate: Date; endDate: Date } {
   const start = new Date(currentStartDate);
   const end = new Date(currentEndDate);
+  const mid = new Date(start.getTime() + (end.getTime() - start.getTime()) / 2);
 
   switch (periodType) {
     case "WEEK": {
-      const nextStart = new Date(start);
-      nextStart.setDate(start.getDate() + 7);
-      nextStart.setHours(0, 0, 0, 0);
-      const nextEnd = new Date(nextStart);
-      nextEnd.setDate(nextStart.getDate() + 6);
-      nextEnd.setHours(23, 59, 59, 999);
-      return { startDate: nextStart, endDate: nextEnd };
+      const weekMs = 7 * 86400000;
+      return {
+        startDate: new Date(start.getTime() + weekMs),
+        endDate: new Date(end.getTime() + weekMs),
+      };
     }
     case "MONTH": {
-      const nextYear = start.getMonth() === 11 ? start.getFullYear() + 1 : start.getFullYear();
-      const nextMonth = (start.getMonth() + 1) % 12;
-      const nextStart = new Date(nextYear, nextMonth, 1, 0, 0, 0, 0);
-      const nextEnd = new Date(nextYear, nextMonth + 1, 0, 23, 59, 59, 999);
+      const midYear = mid.getUTCFullYear();
+      const midMonth = mid.getUTCMonth();
+      const offsetMs = inferUtcOffsetMs(start, Date.UTC(midYear, midMonth, 1, 0, 0, 0, 0));
+      const nextYear = midMonth === 11 ? midYear + 1 : midYear;
+      const nextMonth = (midMonth + 1) % 12;
+      const nextStart = new Date(Date.UTC(nextYear, nextMonth, 1, 0, 0, 0, 0) + offsetMs);
+      const nextEnd = new Date(Date.UTC(nextYear, nextMonth + 1, 0, 23, 59, 59, 999) + offsetMs);
       return { startDate: nextStart, endDate: nextEnd };
     }
     case "QUARTER": {
-      const nextDate = new Date(start.getFullYear(), start.getMonth() + 3, 1, 0, 0, 0, 0);
-      const nextYear = nextDate.getFullYear();
-      const nextMonth = nextDate.getMonth();
-      const nextStart = new Date(nextYear, nextMonth, 1, 0, 0, 0, 0);
-      const nextEnd = new Date(nextYear, nextMonth + 3, 0, 23, 59, 59, 999);
+      const midYear = mid.getUTCFullYear();
+      const midQuarterStartMonth = Math.floor(mid.getUTCMonth() / 3) * 3;
+      const offsetMs = inferUtcOffsetMs(
+        start,
+        Date.UTC(midYear, midQuarterStartMonth, 1, 0, 0, 0, 0)
+      );
+      const nextRef = new Date(Date.UTC(midYear, midQuarterStartMonth + 3, 1, 0, 0, 0, 0));
+      const nextYear = nextRef.getUTCFullYear();
+      const nextMonth = nextRef.getUTCMonth();
+      const nextStart = new Date(Date.UTC(nextYear, nextMonth, 1, 0, 0, 0, 0) + offsetMs);
+      const nextEnd = new Date(Date.UTC(nextYear, nextMonth + 3, 0, 23, 59, 59, 999) + offsetMs);
       return { startDate: nextStart, endDate: nextEnd };
     }
     case "YEAR": {
-      const nextStart = new Date(start.getFullYear() + 1, 0, 1, 0, 0, 0, 0);
-      const nextEnd = new Date(start.getFullYear() + 1, 11, 31, 23, 59, 59, 999);
+      const midYear = mid.getUTCFullYear();
+      const offsetMs = inferUtcOffsetMs(start, Date.UTC(midYear, 0, 1, 0, 0, 0, 0));
+      const nextStart = new Date(Date.UTC(midYear + 1, 0, 1, 0, 0, 0, 0) + offsetMs);
+      const nextEnd = new Date(Date.UTC(midYear + 1, 11, 31, 23, 59, 59, 999) + offsetMs);
       return { startDate: nextStart, endDate: nextEnd };
     }
     case "CUSTOM":
     default: {
-      const durationMs = Math.max(86400000, end.getTime() - start.getTime());
-      const nextStart = new Date(end.getTime() + 1000);
-      nextStart.setHours(0, 0, 0, 0);
+      const durationMs = Math.max(86400000 - 1, end.getTime() - start.getTime());
+      const nextStart = new Date(end.getTime() + (1000 - end.getUTCMilliseconds()));
       const nextEnd = new Date(nextStart.getTime() + durationMs);
-      nextEnd.setHours(23, 59, 59, 999);
       return { startDate: nextStart, endDate: nextEnd };
     }
   }

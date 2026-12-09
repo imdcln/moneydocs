@@ -299,7 +299,15 @@ function AdjustBalanceContent() {
     }
   };
 
-  const handleKeypadSubmit = () => {
+  const handleKeypadEnter = () => {
+    if (/[+\-×÷*/]/.test(rawAmount)) {
+      setRawAmount(safeEvaluateMath(rawAmount));
+    } else {
+      setIsKeypadOpen(false);
+    }
+  };
+
+  const handleSaveFromKeypad = () => {
     if (/[+\-×÷*/]/.test(rawAmount)) {
       setRawAmount(safeEvaluateMath(rawAmount));
     } else {
@@ -495,7 +503,7 @@ function AdjustBalanceContent() {
         valueColorClassName="text-[#29b6f6]"
         value={rawAmount}
         onChange={(val) => setRawAmount(val)}
-        onSubmit={handleKeypadSubmit}
+        onSubmit={handleKeypadEnter}
         quickOptions="none"
         clearValue="0"
         enablePhysicalKeyboard={!isWalletPickerOpen}
@@ -503,7 +511,7 @@ function AdjustBalanceContent() {
           <div className="flex items-center gap-3 px-2 pt-3 pb-5 border-t border-white/8 mt-2">
             <button
               type="button"
-              onClick={handleKeypadSubmit}
+              onClick={handleSaveFromKeypad}
               disabled={saving}
               className="flex-1 py-3.5 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] disabled:opacity-50 text-center cursor-pointer"
               style={{ boxShadow: "0 6px 16px var(--color-primary-glow)" }}

@@ -8,7 +8,7 @@ import User from "@/models/User";
 import Budget from "@/models/Budget";
 import EventModel from "@/models/Event";
 import { getExchangeRates, convertToIDR, convertCurrency } from "@/lib/currency";
-import { isLoanCategory } from "@/lib/categories";
+import { isLoanCategory, isClaimableCategory } from "@/lib/categories";
 import { createAndSendNotification } from "@/lib/notifications";
 import { getBudgetDisplayName } from "@/lib/budgetUtils";
 import { getRunningBudgetsQuery, isTransactionMatchingBudget } from "@/lib/budgetServer";
@@ -304,10 +304,11 @@ export async function POST(req: NextRequest) {
         : undefined;
       const amountInWalletCurrency = convertCurrency(numAmt, itemCurrency, walletCurrency, usdRates);
       const isLoan = isLoanCategory(cleanCategory, cleanSubCategory);
+      const isClaimable = isClaimableCategory(cleanCategory, cleanSubCategory);
       const delta =
         item.type === "INCOME" || (item.type === "DEBT" && isLoan)
           ? amountInWalletCurrency
-          : item.type === "EXPENSE" || item.type === "RECEIVABLE"
+          : item.type === "EXPENSE" || (item.type === "RECEIVABLE" && !isClaimable)
           ? -amountInWalletCurrency
           : 0;
       totalDelta += delta;

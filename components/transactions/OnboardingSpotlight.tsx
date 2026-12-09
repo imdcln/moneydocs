@@ -347,7 +347,7 @@ export default function OnboardingSpotlight({
 
       {/* ── HUD: top-right controls ──────────────────────────────────────── */}
       <div
-        className="fixed top-3 right-3 sm:top-4 sm:right-4 z-[73] flex items-center gap-2.5"
+        className="fixed top-[calc(0.75rem+env(safe-area-inset-top,0px))] right-3 sm:top-[calc(1rem+env(safe-area-inset-top,0px))] sm:right-4 z-[73] flex items-center gap-2.5"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Keyboard hint pill – desktop only */}

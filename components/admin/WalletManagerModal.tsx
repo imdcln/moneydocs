@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence, Reorder, useDragControls } from "framer-motion";
@@ -31,7 +31,7 @@ import {
 } from "@/lib/currency";
 import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
 import { WALLET_TYPE_OPTIONS } from "@/lib/walletTypes";
-import { CustomKeypadDrawer, safeEvaluateMath } from "@/components/admin/CustomKeypad";
+import { CustomKeypadDrawer, formatKeypadDisplay, safeEvaluateMath } from "@/components/admin/CustomKeypad";
 import { useToast } from "@/components/ui/Toast";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
 
@@ -87,19 +87,20 @@ interface ConfirmDialogState {
   walletName: string;
 }
 
-// ── Draggable Wallet Item for Drag & Drop Reordering ────────────────────────
-function DraggableWalletItem({
+// ── Wallet Item Content & Draggable Wrapper ──────────────────────────────────
+function WalletItemContent({
   wallet,
   currentUserEmail,
   onOpenMenu,
   onSelectWallet,
+  dragHandle,
 }: {
   wallet: Wallet;
   currentUserEmail: string;
   onOpenMenu: (walletId: string, rect: DOMRect) => void;
   onSelectWallet?: (walletId: string) => void;
+  dragHandle?: React.ReactNode;
 }) {
-  const dragControls = useDragControls();
   const isMember = Boolean(
     wallet.ownerEmail &&
       currentUserEmail &&
@@ -109,33 +110,9 @@ function DraggableWalletItem({
     wallet.ownerName || (wallet.ownerEmail ? wallet.ownerEmail.split("@")[0] : "Owner");
 
   return (
-    <Reorder.Item
-      value={wallet}
-      id={wallet._id}
-      dragListener={false}
-      dragControls={dragControls}
-      className="relative flex items-center justify-between p-3.5 rounded-2xl bg-[#1b1c22] border border-white/6 hover:border-white/12 transition-colors select-none"
-      whileDrag={{
-        scale: 1.02,
-        boxShadow: "0 12px 28px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--color-primary, #6366f1)",
-        zIndex: 50,
-        backgroundColor: "#22252e",
-      }}
-    >
+    <>
       <div className="flex items-center gap-2.5 min-w-0 flex-1">
-        {/* Grip Drag Handle */}
-        <button
-          type="button"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            dragControls.start(e);
-          }}
-          className="cursor-grab active:cursor-grabbing p-1.5 -ml-1 text-slate-500 hover:text-slate-200 transition-colors touch-none flex-shrink-0"
-          aria-label="Drag to reorder"
-          title="Drag to reorder"
-        >
-          <GripVertical className="w-4 h-4" />
-        </button>
+        {dragHandle}
 
         <div
           onClick={() => onSelectWallet?.(wallet._id)}
@@ -185,6 +162,61 @@ function DraggableWalletItem({
       >
         <MoreVertical className="w-4 h-4" />
       </button>
+    </>
+  );
+}
+
+function DraggableWalletItem({
+  wallet,
+  currentUserEmail,
+  canDrag,
+  onOpenMenu,
+  onSelectWallet,
+}: {
+  wallet: Wallet;
+  currentUserEmail: string;
+  canDrag: boolean;
+  onOpenMenu: (walletId: string, rect: DOMRect) => void;
+  onSelectWallet?: (walletId: string) => void;
+}) {
+  const dragControls = useDragControls();
+
+  return (
+    <Reorder.Item
+      value={wallet}
+      id={wallet._id}
+      dragListener={false}
+      dragControls={dragControls}
+      className="relative flex items-center justify-between p-3.5 rounded-2xl bg-[#1b1c22] border border-white/6 hover:border-white/12 transition-colors select-none"
+      whileDrag={{
+        scale: 1.02,
+        boxShadow: "0 12px 28px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--color-primary, #6366f1)",
+        zIndex: 50,
+        backgroundColor: "#22252e",
+      }}
+    >
+      <WalletItemContent
+        wallet={wallet}
+        currentUserEmail={currentUserEmail}
+        onOpenMenu={onOpenMenu}
+        onSelectWallet={onSelectWallet}
+        dragHandle={
+          canDrag ? (
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                dragControls.start(e);
+              }}
+              className="cursor-grab active:cursor-grabbing p-1.5 -ml-1 text-slate-500 hover:text-slate-200 transition-colors touch-none flex-shrink-0"
+              aria-label="Drag to reorder"
+              title="Drag to reorder"
+            >
+              <GripVertical className="w-4 h-4" />
+            </button>
+          ) : undefined
+        }
+      />
     </Reorder.Item>
   );
 }
@@ -289,7 +321,7 @@ export default function WalletManagerModal({
           .catch(() => {});
       }
 
-      fetch("/api/finance/wallets")
+      fetch("/api/finance/wallets", { cache: "no-store" })
         .then((r) => r.json())
         .then((d) => {
           if (Array.isArray(d.wallets)) {
@@ -308,24 +340,77 @@ export default function WalletManagerModal({
     return (a.order ?? 0) - (b.order ?? 0);
   });
 
-  const handleReorder = async (newOrder: Wallet[]) => {
-    const updated = newOrder.map((w, index) => ({ ...w, order: index }));
+  const defaultWallets = syncedWallets.filter((w) => !w.archived && Boolean(w.isDefault));
+  const draggableWallets = syncedWallets.filter((w) => !w.archived && !w.isDefault);
+  const archivedWallets = syncedWallets.filter((w) => Boolean(w.archived));
+
+  const reorderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingWalletIdsRef = useRef<string[] | null>(null);
+
+  const persistWalletOrder = useCallback(
+    async (walletIds: string[]) => {
+      try {
+        const res = await fetch("/api/finance/wallets/reorder", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ walletIds }),
+          keepalive: true,
+        });
+        if (!res.ok) {
+          throw new Error("Failed to save wallet order");
+        }
+      } catch {
+        toast("Failed to save wallet order", "error");
+      }
+    },
+    [toast]
+  );
+
+  useEffect(() => {
+    if (!isOpen && reorderTimerRef.current) {
+      clearTimeout(reorderTimerRef.current);
+      reorderTimerRef.current = null;
+      if (pendingWalletIdsRef.current) {
+        const ids = pendingWalletIdsRef.current;
+        pendingWalletIdsRef.current = null;
+        void persistWalletOrder(ids);
+      }
+    }
+  }, [isOpen, persistWalletOrder]);
+
+  useEffect(() => {
+    return () => {
+      if (reorderTimerRef.current) {
+        clearTimeout(reorderTimerRef.current);
+        reorderTimerRef.current = null;
+        if (pendingWalletIdsRef.current) {
+          const ids = pendingWalletIdsRef.current;
+          pendingWalletIdsRef.current = null;
+          void persistWalletOrder(ids);
+        }
+      }
+    };
+  }, [persistWalletOrder]);
+
+  const handleReorder = (newOrder: Wallet[]) => {
+    const merged = [...defaultWallets, ...newOrder, ...archivedWallets];
+    const updated = merged.map((w, index) => ({ ...w, order: index }));
     setWallets(updated);
     onWalletUpdated(updated);
 
-    try {
-      const reorderPayload = updated.map((w) => ({
-        id: w._id,
-        order: w.order,
-      }));
-      await fetch("/api/finance/wallets/reorder", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ wallets: reorderPayload }),
-      });
-    } catch {
-      toast("Failed to save wallet order", "error");
+    const walletIds = updated.map((w) => w._id);
+    pendingWalletIdsRef.current = walletIds;
+    if (reorderTimerRef.current) {
+      clearTimeout(reorderTimerRef.current);
     }
+    reorderTimerRef.current = setTimeout(() => {
+      reorderTimerRef.current = null;
+      const idsToSave = pendingWalletIdsRef.current;
+      pendingWalletIdsRef.current = null;
+      if (idsToSave) {
+        void persistWalletOrder(idsToSave);
+      }
+    }, 200);
   };
 
   const handleCreate = async () => {
@@ -516,7 +601,7 @@ export default function WalletManagerModal({
                   </div>
                 ) : (
                   <>
-                    {syncedWallets.length > 1 && (
+                    {draggableWallets.length > 1 && (
                       <div className="flex items-center justify-between text-[11px] text-slate-500 px-1 font-medium select-none">
                         <span className="flex items-center gap-1.5">
                           <GripVertical className="w-3.5 h-3.5 text-slate-400" />
@@ -525,15 +610,14 @@ export default function WalletManagerModal({
                         <span>{syncedWallets.length} wallets</span>
                       </div>
                     )}
-                    <Reorder.Group
-                      axis="y"
-                      values={syncedWallets}
-                      onReorder={handleReorder}
-                      className="space-y-3"
-                    >
-                      {syncedWallets.map((w) => (
-                        <DraggableWalletItem
-                          key={w._id}
+
+                    {/* Pinned Default Wallet(s) */}
+                    {defaultWallets.map((w) => (
+                      <div
+                        key={w._id}
+                        className="relative flex items-center justify-between p-3.5 rounded-2xl bg-[#1b1c22] border border-white/6 hover:border-white/12 transition-colors select-none"
+                      >
+                        <WalletItemContent
                           wallet={w}
                           currentUserEmail={currentUserEmail}
                           onSelectWallet={handleEditWallet}
@@ -555,8 +639,76 @@ export default function WalletManagerModal({
                             }
                           }}
                         />
-                      ))}
-                    </Reorder.Group>
+                      </div>
+                    ))}
+
+                    {/* Reorderable Active Non-Default Wallets */}
+                    {draggableWallets.length > 0 && (
+                      <Reorder.Group
+                        axis="y"
+                        values={draggableWallets}
+                        onReorder={handleReorder}
+                        className="space-y-3"
+                      >
+                        {draggableWallets.map((w) => (
+                          <DraggableWalletItem
+                            key={w._id}
+                            wallet={w}
+                            currentUserEmail={currentUserEmail}
+                            canDrag={draggableWallets.length > 1}
+                            onSelectWallet={handleEditWallet}
+                            onOpenMenu={(id, rect) => {
+                              if (activeMenuWalletId === id) {
+                                setActiveMenuWalletId(null);
+                                setMenuPosition(null);
+                              } else {
+                                const dropdownHeight = 220;
+                                const openUpward =
+                                  rect.bottom + dropdownHeight > window.innerHeight;
+                                setMenuPosition({
+                                  top: openUpward
+                                    ? Math.max(10, rect.top - dropdownHeight - 4)
+                                    : rect.bottom + 4,
+                                  right: Math.max(16, window.innerWidth - rect.right),
+                                });
+                                setActiveMenuWalletId(id);
+                              }
+                            }}
+                          />
+                        ))}
+                      </Reorder.Group>
+                    )}
+
+                    {/* Archived Wallets (pinned at bottom) */}
+                    {archivedWallets.map((w) => (
+                      <div
+                        key={w._id}
+                        className="relative flex items-center justify-between p-3.5 rounded-2xl bg-[#1b1c22] border border-white/6 hover:border-white/12 transition-colors select-none"
+                      >
+                        <WalletItemContent
+                          wallet={w}
+                          currentUserEmail={currentUserEmail}
+                          onSelectWallet={handleEditWallet}
+                          onOpenMenu={(id, rect) => {
+                            if (activeMenuWalletId === id) {
+                              setActiveMenuWalletId(null);
+                              setMenuPosition(null);
+                            } else {
+                              const dropdownHeight = 220;
+                              const openUpward =
+                                rect.bottom + dropdownHeight > window.innerHeight;
+                              setMenuPosition({
+                                top: openUpward
+                                  ? Math.max(10, rect.top - dropdownHeight - 4)
+                                  : rect.bottom + 4,
+                                right: Math.max(16, window.innerWidth - rect.right),
+                              });
+                              setActiveMenuWalletId(id);
+                            }
+                          }}
+                        />
+                      </div>
+                    ))}
                   </>
                 )}
 
@@ -770,7 +922,7 @@ export default function WalletManagerModal({
                             type="text"
                             inputMode="none"
                             readOnly
-                            value={balance ? formatThousands(balance) : "0"}
+                            value={formatKeypadDisplay(balance)}
                             onClick={() => {
                               setIsCreateTypeDropdownOpen(false);
                               setIsCreateCurrencyDropdownOpen(false);
@@ -1082,7 +1234,7 @@ export default function WalletManagerModal({
         onClose={() => setIsKeypadOpen(false)}
         title="Initial Balance"
         currencyCode={getCurrencyDisplayCode(currency)}
-        displayValue={balance ? formatThousands(balance) : "0"}
+        displayValue={formatKeypadDisplay(balance)}
         valueColorClassName="text-[#29b6f6]"
         value={balance}
         onChange={(val) => setBalance(val)}

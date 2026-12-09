@@ -62,7 +62,7 @@ export default async function DashboardLayout({
             <link rel="apple-touch-icon" href="/assets/icons/favicon2.svg" />
 
             {/* Main content container */}
-            <main className="w-full">{children}</main>
+            <main className="w-full pt-safe">{children}</main>
 
             {/* Floating Add Transaction Modal (controlled by BottomNav FAB) */}
             <AddTransactionModal />

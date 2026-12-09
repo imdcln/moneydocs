@@ -474,7 +474,7 @@ function ExportTransactionsContent() {
               </button>
 
               {walletDropdownOpen && (
-                <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-fade-in">
+                <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-fade-in">
                   <button
                     type="button"
                     onClick={() => {

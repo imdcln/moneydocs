@@ -101,8 +101,13 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // Sort by count desc (most frequent first), then most recent date desc
+  const oneMonthAgo = new Date();
+  oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
+
+  // Sort by count desc (most frequent first), then most recent date desc,
+  // excluding descriptions not used within the last 1 month
   const sorted = Array.from(freqMap.entries())
+    .filter(([, info]) => info.latestDate >= oneMonthAgo)
     .sort((a, b) => {
       if (b[1].count !== a[1].count) {
         return b[1].count - a[1].count;

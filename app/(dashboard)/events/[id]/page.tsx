@@ -60,8 +60,8 @@ export default function EventDetailPage({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
-  const fetchEvent = async () => {
-    setLoading(true);
+  const fetchEvent = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch(`/api/finance/events/${id}`);
       if (res.ok) {
@@ -79,6 +79,9 @@ export default function EventDetailPage({
 
   useEffect(() => {
     fetchEvent();
+    const onTxChanged = () => fetchEvent(true);
+    window.addEventListener("transaction-added", onTxChanged);
+    return () => window.removeEventListener("transaction-added", onTxChanged);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 

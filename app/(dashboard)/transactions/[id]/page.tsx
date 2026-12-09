@@ -40,6 +40,7 @@ import {
   checkCategoryStatus,
   isLoanCategory,
   isDebtCategory,
+  isClaimableCategory,
 } from "@/lib/categories";
 import { useToast } from "@/components/ui/Toast";
 import { useWalletContext } from "@/hooks/useWalletContext";
@@ -52,6 +53,7 @@ import WithPeopleModal from "@/components/admin/WithPeopleModal";
 import SelectEventModal, { EventOption } from "@/components/admin/SelectEventModal";
 import PageLoading from "@/components/ui/PageLoading";
 import ConvertDebtModal from "@/components/transactions/ConvertDebtModal";
+import ConvertClaimableModal from "@/components/transactions/ConvertClaimableModal";
 import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
 
 interface Wallet {
@@ -149,6 +151,7 @@ export default function TransactionDetailPage({
   const [submittingPayment, setSubmittingPayment] = useState(false);
   const [deletingPaymentId, setDeletingPaymentId] = useState<string | null>(null);
   const [isConvertModalOpen, setIsConvertModalOpen] = useState(false);
+  const [isConvertClaimableModalOpen, setIsConvertClaimableModalOpen] = useState(false);
   const payWalletDropdownRef = useRef<HTMLDivElement>(null);
 
   // Amount popup state
@@ -398,9 +401,13 @@ export default function TransactionDetailPage({
         const data = await res.json();
         setTransaction(data.transaction);
         const isReceivableTx = transaction.type === "RECEIVABLE";
+        const isClaimableTx =
+          isReceivableTx && isClaimableCategory(transaction.category, transaction.subCategory);
         const isLoan = isLoanCategory(transaction.category, transaction.subCategory);
         toast(
-          isReceivableTx
+          isClaimableTx
+            ? "Receivable claimed into wallet"
+            : isReceivableTx
             ? "Repayment collected into wallet"
             : isLoan
             ? "Loan return recorded successfully"
@@ -411,16 +418,20 @@ export default function TransactionDetailPage({
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("transaction-added"));
         }
+        router.refresh();
 
         const updatedRepaid = Number(data.transaction?.debtRepaidAmount) || 0;
         const remaining = Math.max(0, (data.transaction?.amount || 0) - updatedRepaid);
-        const isNowFullyPaid =
-          !isReceivableTx &&
-          !isLoan &&
-          (remaining <= 0 || data.transaction?.debtStatus === "PAID");
+        const isFullySettled = remaining <= 0 || data.transaction?.debtStatus === "PAID";
+        const isNowFullyPaid = !isReceivableTx && !isLoan && isFullySettled;
+        const isNowFullyClaimed = isClaimableTx && isFullySettled;
         if (isNowFullyPaid) {
           setTimeout(() => {
             setIsConvertModalOpen(true);
+          }, 350);
+        } else if (isNowFullyClaimed) {
+          setTimeout(() => {
+            setIsConvertClaimableModalOpen(true);
           }, 350);
         }
       } else {
@@ -449,6 +460,7 @@ export default function TransactionDetailPage({
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("transaction-added"));
         }
+        router.refresh();
       } else {
         const err = await res.json();
         toast(err.error || "Failed to delete payment", "error");
@@ -492,6 +504,7 @@ export default function TransactionDetailPage({
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("transaction-added"));
         }
+        router.refresh();
       } else {
         toast("Failed to update amount", "error");
       }
@@ -520,6 +533,7 @@ export default function TransactionDetailPage({
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("transaction-added"));
         }
+        router.refresh();
       } else {
         toast("Failed to update category", "error");
       }
@@ -545,6 +559,7 @@ export default function TransactionDetailPage({
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("transaction-added"));
         }
+        router.refresh();
       } else {
         toast("Failed to update date", "error");
       }
@@ -634,7 +649,7 @@ export default function TransactionDetailPage({
         description: trimmedDesc || null,
         walletId: editWalletId || null,
         date: editDate.toISOString(),
-        withPeople: editWithPeople,
+        withPeople: transaction?.type === "RECEIVABLE" ? [] : editWithPeople,
         debtParty: editWithPeople.length > 0 ? editWithPeople.join(", ") : null,
         eventId: editEventId || null,
         eventName: editEventName || null,
@@ -658,6 +673,7 @@ export default function TransactionDetailPage({
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("transaction-added"));
         }
+        router.refresh();
       } else {
         const err = await res.json();
         toast(err.error || "Failed to update transaction", "error");
@@ -821,6 +837,7 @@ export default function TransactionDetailPage({
   const isExpense = transaction.type === "EXPENSE";
   const isIncome = transaction.type === "INCOME";
   const isReceivable = transaction.type === "RECEIVABLE";
+  const isClaimable = isReceivable && isClaimableCategory(transaction.category, transaction.subCategory);
   const isDebtOrLoan = transaction.type === "DEBT";
   const isDebtLoanOrReceivable = isDebtOrLoan || isReceivable;
   const isLoan = isDebtOrLoan && isLoanCategory(transaction.category, transaction.subCategory);
@@ -831,7 +848,7 @@ export default function TransactionDetailPage({
   const isFullyPaid = isDebtLoanOrReceivable && (repaidAmount >= transaction.amount || transaction.debtStatus === "PAID");
   const progressPercent = transaction.amount > 0 ? Math.min(100, Math.round((repaidAmount / transaction.amount) * 100)) : 0;
 
-  const partyName = transaction.debtParty || (transaction.withPeople?.[0]) || (isReceivable ? "Borrower" : isLoan ? "Lender" : "Creditor");
+  const partyName = transaction.debtParty || (transaction.withPeople?.[0]) || (isClaimable ? "Payer" : isReceivable ? "Borrower" : isLoan ? "Lender" : "Creditor");
   const partyInitial = (partyName.trim()[0] || "S").toUpperCase();
 
   return (
@@ -1161,7 +1178,7 @@ export default function TransactionDetailPage({
                 {/* Stats Below Bar */}
                 <div className="flex items-center justify-between text-[11px] text-slate-400 pt-0.5">
                   <span>
-                    {isReceivable ? "Collected: " : isLoan ? "Returned: " : "Paid: "}
+                    {isClaimable ? "Claimed: " : isReceivable ? "Collected: " : isLoan ? "Returned: " : "Paid: "}
                     <strong className="text-white font-semibold">
                       {formatMoney(repaidAmount, transaction.currency)}
                     </strong>
@@ -1202,6 +1219,27 @@ export default function TransactionDetailPage({
                 </div>
               )}
 
+              {/* Fully Claimed Claimable Conversion Banner */}
+              {isClaimable && isFullyPaid && canUpdateTx && (
+                <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-white/[0.02] to-transparent border border-emerald-500/30 space-y-2.5">
+                  <div className="flex items-center gap-2 text-emerald-400">
+                    <Sparkles className="w-4 h-4 flex-shrink-0" />
+                    <p className="text-xs font-bold">Claimable Fully Claimed!</p>
+                  </div>
+                  <p className="text-[11px] text-slate-300">
+                    This claimable is fully claimed. Convert it to a standard income transaction.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setIsConvertClaimableModalOpen(true)}
+                    className="w-full py-2.5 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-900/30 cursor-pointer active:scale-[0.99]"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Convert to Income Transaction</span>
+                  </button>
+                </div>
+              )}
+
               {/* Action Button: "Collect / Mark Repaid", "Pay Debt", or "Return Money" */}
               {canUpdateTx && (
               <button
@@ -1220,7 +1258,15 @@ export default function TransactionDetailPage({
                 {isReceivable ? (
                   <>
                     <HandCoins className="w-4 h-4" />
-                    <span>{isFullyPaid ? "Collect More" : "Collect / Mark Repaid"}</span>
+                    <span>
+                      {isClaimable
+                        ? isFullyPaid
+                          ? "Claim More"
+                          : "Claim Receivable"
+                        : isFullyPaid
+                        ? "Collect More"
+                        : "Collect / Mark Repaid"}
+                    </span>
                   </>
                 ) : isLoan ? (
                   <>
@@ -1443,7 +1489,7 @@ export default function TransactionDetailPage({
                       </button>
 
                       {editWalletDropdownOpen && (
-                        <div className="absolute right-0 top-[calc(100%+8px)] z-[85] w-64 bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-fade-in">
+                        <div className="absolute right-0 top-[calc(100%+8px)] z-[85] w-64 glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-fade-in">
                           <div className="max-h-64 overflow-y-auto">
                             {wallets.map((w) => {
                               const isActive = editWalletId === w._id;
@@ -2143,7 +2189,7 @@ export default function TransactionDetailPage({
                       <X className="w-6 h-6" />
                     </button>
                     <h2 className="text-white text-lg font-bold">
-                      {isReceivable ? "Collect / Mark Repaid" : isLoan ? "Return Money" : "Pay Debt"}
+                      {isClaimable ? "Claim Receivable" : isReceivable ? "Collect / Mark Repaid" : isLoan ? "Return Money" : "Pay Debt"}
                     </h2>
                   </div>
 
@@ -2167,7 +2213,7 @@ export default function TransactionDetailPage({
                       <div className="min-w-0">
                         <p className="text-white font-bold text-sm truncate">{partyName}</p>
                         <p className="text-[11px] text-slate-400">
-                          {isReceivable ? "Borrower" : isLoan ? "Lender" : "Creditor"}
+                          {isClaimable ? "Payer / Source" : isReceivable ? "Borrower" : isLoan ? "Lender" : "Creditor"}
                         </p>
                       </div>
                     </div>
@@ -2240,7 +2286,7 @@ export default function TransactionDetailPage({
 
                       {/* Dropdown Options */}
                       {isPayWalletDropdownOpen && (
-                        <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-[95] bg-[#1c1d27] border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-fade-in max-h-60 overflow-y-auto">
+                        <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-[95] glass-popup bg-[#1c1d27] border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-fade-in max-h-60 overflow-y-auto">
                           {wallets.map((w) => {
                             const isActive = payWalletId === w._id;
                             const meta = CURRENCY_INFO[w.currency as SupportedCurrency];
@@ -2454,8 +2500,11 @@ export default function TransactionDetailPage({
                 value={payAmount.replace(/,/g, "")}
                 onChange={(val) => setPayAmount(val)}
                 onSubmit={() => {
-                  setIsPayKeypadOpen(false);
-                  handleSavePayment();
+                  if (/[+\-×÷*/]/.test(payAmount)) {
+                    setPayAmount(safeEvaluateMath(payAmount.replace(/,/g, "")));
+                  } else {
+                    setIsPayKeypadOpen(false);
+                  }
                 }}
                 quickOptions="none"
                 overlayZIndexClass="z-[95]"
@@ -2497,6 +2546,23 @@ export default function TransactionDetailPage({
             if (typeof window !== "undefined") {
               window.dispatchEvent(new Event("transaction-added"));
             }
+            router.refresh();
+          }}
+        />
+      )}
+      {/* ── Convert Claimed Receivable to Income Modal ────────────────────── */}
+      {transaction && (
+        <ConvertClaimableModal
+          isOpen={isConvertClaimableModalOpen}
+          onClose={() => setIsConvertClaimableModalOpen(false)}
+          transaction={transaction as any}
+          onConverted={(updatedTx) => {
+            setTransaction(updatedTx);
+            toast("Claimable successfully converted to income transaction!", "success");
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new Event("transaction-added"));
+            }
+            router.refresh();
           }}
         />
       )}

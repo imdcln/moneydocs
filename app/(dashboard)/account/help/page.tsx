@@ -153,8 +153,8 @@ export default function HelpPage() {
 
       {/* ── Version and System Details ───────────────────────────────────── */}
       <div className="text-center pt-2 pb-4 space-y-1 text-slate-500 text-[11px]">
-        <p className="font-semibold text-slate-400">Money Docs • v2.3</p>
-        <p>Crafted by Declane with Next.js &amp; Tailwind CSS</p>
+        <p className="font-semibold text-slate-400">Money Docs • v3.1</p>
+        <p>Crafted by Declane with Love</p>
       </div>
     </div>
   );

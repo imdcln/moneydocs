@@ -112,8 +112,8 @@ export default function BudgetDetailPage({
       });
   }, []);
 
-  const fetchBudget = async () => {
-    setLoading(true);
+  const fetchBudget = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const decodedId = decodeURIComponent(id).trim();
       
@@ -159,6 +159,15 @@ export default function BudgetDetailPage({
 
   useEffect(() => {
     fetchBudget();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, monthYear, paramWalletId]);
+
+  useEffect(() => {
+    const onTxChanged = () => {
+      fetchBudget(true);
+    };
+    window.addEventListener("transaction-added", onTxChanged);
+    return () => window.removeEventListener("transaction-added", onTxChanged);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, monthYear, paramWalletId]);
 
@@ -230,19 +239,13 @@ export default function BudgetDetailPage({
 
   const totalDays = getDaysBetween(startObj, endObj);
 
-  const isFinished = now > endObj;
+  const isFinished = stats.isFinished;
   const isFuture = now < startObj;
   const todayDayOffset = isFinished
     ? totalDays - 1
     : isFuture
     ? 0
-    : Math.max(
-        0,
-        Math.min(
-          totalDays - 1,
-          Math.round((now.getTime() - startObj.getTime()) / 86400000)
-        )
-      );
+    : Math.max(0, Math.min(totalDays - 1, stats.daysPassed - 1));
 
   const rawPoints =
     budget.dailyPoints && budget.dailyPoints.length > 0

@@ -273,7 +273,7 @@ export default function TransactionPage() {
       {/* Celebratory Toast Banner */}
       {showCelebrationToast && (
         <div
-          className="fixed top-6 left-1/2 -translate-x-1/2 z-[80] w-[calc(100vw-32px)] max-w-md sm:w-auto flex items-center gap-3.5 px-4 sm:px-5 py-3 rounded-2xl bg-[#1a1c24]/95 border border-[var(--color-primary-border)] text-[var(--color-primary-light)] shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-top duration-300"
+          className="fixed top-[calc(1.5rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-[80] w-[calc(100vw-32px)] max-w-md sm:w-auto flex items-center gap-3.5 px-4 sm:px-5 py-3 rounded-2xl bg-[#1a1c24]/95 border border-[var(--color-primary-border)] text-[var(--color-primary-light)] shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-top duration-300"
           style={{
             boxShadow: "0 12px 30px -6px var(--color-primary-glow, rgba(0,0,0,0.5))",
           }}
@@ -293,7 +293,7 @@ export default function TransactionPage() {
       )}
 
       {/* Main Top Header / App Bar */}
-      <header className="sticky top-0 z-30 bg-[#0c0d10]/85 backdrop-blur-md border-b border-white/[0.07] px-4 sm:px-8 py-3.5 transition-all">
+      <header className="sticky top-0 z-30 bg-[#0c0d10]/85 backdrop-blur-md border-b border-white/[0.07] px-4 sm:px-8 pt-[calc(0.875rem+env(safe-area-inset-top,0px))] pb-3.5 transition-all">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
           {/* Left: Branding & Status */}
           <div className="flex items-center gap-3">

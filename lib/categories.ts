@@ -286,18 +286,23 @@ export const CATEGORIES_TREE: ParentCategory[] = [
   // ── RECEIVABLE CATEGORIES ─────────────────────────────────────────────────
   {
     id: "receivable",
-    name: "Receivable",
+    name: "Lent",
     type: "RECEIVABLE",
     iconName: "HandCoins",
     color: "#06b6d4",
     bgColor: "#0c2d38",
     badgeBorder: "rgba(6, 182, 212, 0.3)",
-    children: [
-      { id: "friend_family_receivable", name: "Friend / Family", iconName: "Users" },
-      { id: "reimbursement", name: "Reimbursement", iconName: "Receipt" },
-      { id: "business_receivable", name: "Business / Client", iconName: "Briefcase" },
-      { id: "receivable_others", name: "Others", iconName: "MoreHorizontal" },
-    ],
+    children: [],
+  },
+  {
+    id: "claimable",
+    name: "Claimable",
+    type: "RECEIVABLE",
+    iconName: "Coins",
+    color: "#10b981",
+    bgColor: "#0a2e23",
+    badgeBorder: "rgba(16, 185, 129, 0.3)",
+    children: [],
   },
 ];
 
@@ -338,10 +343,10 @@ export function isLoanCategory(categoryId?: string, subCategoryId?: string): boo
   const sub = getSubCategory(categoryId);
   if (sub?.parent.id === "loan") return true;
   if (subCategoryId) {
-    const s = subCategoryId.toLowerCase();
-    if (s.includes("loan")) return true;
     const sub2 = getSubCategory(subCategoryId);
-    if (sub2?.parent.id === "loan") return true;
+    if (sub2) return sub2.parent.id === "loan";
+    const s = subCategoryId.toLowerCase();
+    if (s.includes("loan") && !s.includes("credit_card")) return true;
   }
   return c.includes("loan") && !c.includes("credit_card");
 }
@@ -373,6 +378,27 @@ export function isDebtCategory(categoryId?: string, subCategoryId?: string): boo
     if (s.includes("debt")) return true;
   }
   return c.includes("debt");
+}
+
+/**
+ * Check if category / subcategory represents a Claimable receivable
+ * (pending money to claim like salary/refund — no wallet deduction on creation, adds to wallet when claimed).
+ */
+export function isClaimableCategory(categoryId?: string, subCategoryId?: string): boolean {
+  if (!categoryId) return false;
+  const c = categoryId.toLowerCase();
+  if (c === "claimable") return true;
+  const parent = getParentCategory(categoryId);
+  if (parent?.id === "claimable") return true;
+  const sub = getSubCategory(categoryId);
+  if (sub?.parent.id === "claimable") return true;
+  if (subCategoryId) {
+    const s = subCategoryId.toLowerCase();
+    if (s.includes("claimable") || s.startsWith("pending_")) return true;
+    const sub2 = getSubCategory(subCategoryId);
+    if (sub2?.parent.id === "claimable") return true;
+  }
+  return false;
 }
 
 /**
@@ -486,6 +512,14 @@ export function checkCategoryStatus(categoryId?: string, subCategoryId?: string)
   }
 
   if (subCategoryId) {
+    if (parent.id === "receivable" || parent.id === "claimable") {
+      return {
+        isCategoryMissing: false,
+        isCategoryNotFound: false,
+        isSubCategoryNotFound: false,
+        parent,
+      };
+    }
     const child = parent.children.find((c) => c.id === subCategoryId);
     if (!child) {
       return {

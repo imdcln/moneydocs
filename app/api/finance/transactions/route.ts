@@ -8,7 +8,7 @@ import User from "@/models/User";
 import Budget from "@/models/Budget";
 import EventModel from "@/models/Event";
 import { getExchangeRates, convertToIDR, convertCurrency } from "@/lib/currency";
-import { isLoanCategory } from "@/lib/categories";
+import { isLoanCategory, isClaimableCategory } from "@/lib/categories";
 import { createAndSendNotification } from "@/lib/notifications";
 import { getBudgetDisplayName } from "@/lib/budgetUtils";
 import { getRunningBudgetsQuery, isTransactionMatchingBudget } from "@/lib/budgetServer";
@@ -246,9 +246,10 @@ export async function POST(req: NextRequest) {
     const amountInWalletCurrency = convertCurrency(numAmount, currency, walletCurrency, usdRates);
 
     const isLoan = isLoanCategory(cleanCategory, cleanSubCategory);
+    const isClaimable = isClaimableCategory(cleanCategory, cleanSubCategory);
     const delta =
       type === "INCOME" || (type === "DEBT" && isLoan) ? amountInWalletCurrency :
-      type === "EXPENSE" || type === "RECEIVABLE" ? -amountInWalletCurrency : 0;
+      type === "EXPENSE" || (type === "RECEIVABLE" && !isClaimable) ? -amountInWalletCurrency : 0;
     if (delta !== 0) {
       await Wallet.findByIdAndUpdate(validWalletId, { $inc: { balance: delta } });
     }
@@ -413,17 +414,19 @@ export async function DELETE(req: NextRequest) {
 
   for (const tx of txs) {
     const hasDebtPayments = tx.debtPayments && Array.isArray(tx.debtPayments) && tx.debtPayments.length > 0;
+    const isReceivable = tx.type === "RECEIVABLE";
 
-    if (tx.walletId && !hasDebtPayments) {
-      // Reversal: If it was EXPENSE, add back. If it was INCOME or LOAN, deduct.
+    if (tx.walletId && (!hasDebtPayments || isReceivable)) {
+      // Reversal: If it was EXPENSE or Lent RECEIVABLE, add back. If it was INCOME or LOAN, deduct.
       // Delta must be in the wallet's OWN currency, not IDR.
       const wallet = await Wallet.findById(tx.walletId).select("currency").lean();
       const walletCurrency = (wallet as { currency?: string } | null)?.currency ?? "IDR";
       const amountInWalletCurrency = convertCurrency(tx.amount, tx.currency || "IDR", walletCurrency, usdRates);
 
       const isLoan = isLoanCategory(tx.category, tx.subCategory);
+      const isClaimable = isClaimableCategory(tx.category, tx.subCategory);
       const rollbackDelta =
-        tx.type === "EXPENSE" ? amountInWalletCurrency :
+        tx.type === "EXPENSE" || (isReceivable && !isClaimable) ? amountInWalletCurrency :
         (tx.type === "INCOME" || (tx.type === "DEBT" && isLoan)) ? -amountInWalletCurrency : 0;
 
       if (rollbackDelta !== 0) {
@@ -431,7 +434,7 @@ export async function DELETE(req: NextRequest) {
       }
     }
 
-    // Refund any debt/loan repayments made from wallets
+    // Refund any debt/loan repayments or revert receivable collections made from wallets
     if (hasDebtPayments) {
       for (const p of tx.debtPayments!) {
         if (p.walletId && p.amount > 0) {
@@ -439,7 +442,7 @@ export async function DELETE(req: NextRequest) {
           if (pWallet) {
             const pWalletCurrency = (pWallet as { currency?: string }).currency || "IDR";
             const pAmt = convertCurrency(p.amount, p.currency || tx.currency || "IDR", pWalletCurrency, usdRates);
-            await Wallet.findByIdAndUpdate(p.walletId, { $inc: { balance: pAmt } });
+            await Wallet.findByIdAndUpdate(p.walletId, { $inc: { balance: isReceivable ? -pAmt : pAmt } });
           }
         }
       }

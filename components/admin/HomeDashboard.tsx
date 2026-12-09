@@ -18,7 +18,7 @@ import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
 import CategoryIcon from "@/components/ui/CategoryIcon";
 import BudgetCategoryIcons from "@/components/admin/budget/BudgetCategoryIcons";
 import { getBudgetCategoryIcons, getBudgetDisplayName } from "@/lib/budgetUtils";
-import { getCategoryDisplayName } from "@/lib/categories";
+import { getCategoryDisplayName, isClaimableCategory } from "@/lib/categories";
 import { useAdminModal } from "@/hooks/useAdminModal";
 
 const MonthlySpendingReportChart = dynamic(
@@ -405,6 +405,7 @@ export default function HomeDashboard({
               const isExpense = tx.type === "EXPENSE";
               const isIncome = tx.type === "INCOME";
               const isReceivable = tx.type === "RECEIVABLE";
+              const isClaimable = isReceivable && isClaimableCategory(tx.category, tx.subCategory);
               const displayAmt = tx.convertedAmount !== undefined ? tx.convertedAmount : tx.amount;
               const showOriginal = tx.currency !== globalCurrency;
 
@@ -432,15 +433,15 @@ export default function HomeDashboard({
                   <div className="text-right">
                     <p
                       className={`font-extrabold text-sm ${
-                        isIncome ? "text-emerald-400" : isExpense ? "text-red-400" : isReceivable ? "text-cyan-400" : "text-amber-400"
+                        isIncome || isClaimable ? "text-emerald-400" : isExpense ? "text-red-400" : isReceivable ? "text-cyan-400" : "text-amber-400"
                       }`}
                     >
-                      {isIncome ? "+" : isExpense || isReceivable ? "-" : ""}
+                      {isIncome || isClaimable ? "+" : isExpense || isReceivable ? "-" : ""}
                       {formatMoney(displayAmt, globalCurrency)}
                     </p>
                     {showOriginal && (
                       <p className="text-[10px] text-slate-500 font-medium">
-                        {isIncome ? "+" : isExpense || isReceivable ? "-" : ""}
+                        {isIncome || isClaimable ? "+" : isExpense || isReceivable ? "-" : ""}
                         {formatMoney(tx.amount, tx.currency)}
                       </p>
                     )}
