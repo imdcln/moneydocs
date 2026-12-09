@@ -72,14 +72,20 @@ export default function AnalyticsCharts({ monthYear }: { monthYear: string }) {
   const [view, setView] = useState<"pie" | "bar">("pie");
 
   useEffect(() => {
-    setLoading(true);
-    fetch(`/api/finance/analytics?monthYear=${monthYear}`)
-      .then((r) => r.json())
-      .then((d) => {
-        setData(d);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
+    const fetchAnalytics = (silent = false) => {
+      if (!silent) setLoading(true);
+      fetch(`/api/finance/analytics?monthYear=${monthYear}`)
+        .then((r) => r.json())
+        .then((d) => {
+          setData(d);
+          setLoading(false);
+        })
+        .catch(() => setLoading(false));
+    };
+    fetchAnalytics();
+    const onTxChanged = () => fetchAnalytics(true);
+    window.addEventListener("transaction-added", onTxChanged);
+    return () => window.removeEventListener("transaction-added", onTxChanged);
   }, [monthYear]);
 
   if (loading) {

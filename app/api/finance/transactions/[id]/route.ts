@@ -7,7 +7,7 @@ import Wallet from "@/models/Wallet";
 import User from "@/models/User";
 import EventModel from "@/models/Event";
 import { getExchangeRates, convertCurrency, convertToIDR } from "@/lib/currency";
-import { isLoanCategory } from "@/lib/categories";
+import { isLoanCategory, isClaimableCategory } from "@/lib/categories";
 import { notifyWalletTransactionActivity } from "@/lib/walletNotifications";
 import { getUserWalletPermissions } from "@/lib/walletPermissions";
 
@@ -116,15 +116,22 @@ export async function PATCH(
     }
   }
 
-  // If amount, type, currency, or wallet changed, adjust wallet balances
+  // If amount, type, currency, wallet, or receivable/debt subtype changed, adjust wallet balances
   const amountChanged =
     body.amount !== undefined && newAmount !== oldTx.amount;
   const typeChanged = body.type !== undefined && newType !== oldTx.type;
   const currencyChanged = body.currency !== undefined && newCurrency !== oldTx.currency;
   const walletChanged =
     body.walletId !== undefined && newWalletId !== (oldTx.walletId ? String(oldTx.walletId) : undefined);
+  const nextCategoryForCheck = body.category !== undefined ? body.category : oldTx.category;
+  const nextSubCategoryForCheck = body.subCategory !== undefined ? body.subCategory : oldTx.subCategory;
+  const subtypeChanged =
+    (oldTx.type === "RECEIVABLE" || newType === "RECEIVABLE") &&
+    isClaimableCategory(oldTx.category, oldTx.subCategory) !== isClaimableCategory(nextCategoryForCheck, nextSubCategoryForCheck) ||
+    (oldTx.type === "DEBT" || newType === "DEBT") &&
+    isLoanCategory(oldTx.category, oldTx.subCategory) !== isLoanCategory(nextCategoryForCheck, nextSubCategoryForCheck);
 
-  if (amountChanged || typeChanged || currencyChanged || walletChanged) {
+  if (amountChanged || typeChanged || currencyChanged || walletChanged || subtypeChanged) {
     if (isNaN(newAmount) || !isFinite(newAmount) || newAmount <= 0) {
       return NextResponse.json({ error: "Invalid amount value" }, { status: 400 });
     }
@@ -141,8 +148,9 @@ export async function PATCH(
           usdRates
         );
         const oldIsLoan = isLoanCategory(oldTx.category, oldTx.subCategory);
+        const oldIsClaimable = isClaimableCategory(oldTx.category, oldTx.subCategory);
         const rollbackDelta =
-          oldTx.type === "EXPENSE" || oldTx.type === "RECEIVABLE" ? oldAmtInWalletCurr :
+          oldTx.type === "EXPENSE" || (oldTx.type === "RECEIVABLE" && !oldIsClaimable) ? oldAmtInWalletCurr :
           (oldTx.type === "INCOME" || (oldTx.type === "DEBT" && oldIsLoan)) ? -oldAmtInWalletCurr : 0;
         if (rollbackDelta !== 0) {
           await Wallet.findByIdAndUpdate(oldTx.walletId, { $inc: { balance: rollbackDelta } });
@@ -170,12 +178,13 @@ export async function PATCH(
         const nextCategory = body.category !== undefined ? body.category : oldTx.category;
         const nextSubCategory = body.subCategory !== undefined ? body.subCategory : oldTx.subCategory;
         const newIsLoan = isLoanCategory(nextCategory, nextSubCategory);
+        const newIsClaimable = isClaimableCategory(nextCategory, nextSubCategory);
         const hasExistingPayments = oldTx.debtPayments && Array.isArray(oldTx.debtPayments) && oldTx.debtPayments.length > 0;
         const skipExpenseDelta = oldTx.type === "DEBT" && newType === "EXPENSE" && hasExistingPayments;
         const applyDelta =
           skipExpenseDelta ? 0 :
           newType === "INCOME" || (newType === "DEBT" && newIsLoan) ? newAmtInWalletCurr :
-          newType === "EXPENSE" || newType === "RECEIVABLE" ? -newAmtInWalletCurr : 0;
+          newType === "EXPENSE" || (newType === "RECEIVABLE" && !newIsClaimable) ? -newAmtInWalletCurr : 0;
         if (applyDelta !== 0) {
           await Wallet.findByIdAndUpdate(newWalletId, { $inc: { balance: applyDelta } });
         }
@@ -328,8 +337,9 @@ export async function DELETE(
         usdRates
       );
       const isLoan = isLoanCategory(tx.category, tx.subCategory);
+      const isClaimable = isClaimableCategory(tx.category, tx.subCategory);
       const rollbackDelta =
-        tx.type === "EXPENSE" || isReceivable ? amountInWalletCurrency :
+        tx.type === "EXPENSE" || (isReceivable && !isClaimable) ? amountInWalletCurrency :
         (tx.type === "INCOME" || (tx.type === "DEBT" && isLoan)) ? -amountInWalletCurrency : 0;
       if (rollbackDelta !== 0) {
         await Wallet.findByIdAndUpdate(tx.walletId, { $inc: { balance: rollbackDelta } });

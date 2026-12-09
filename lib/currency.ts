@@ -1,9 +1,9 @@
 // ─── Multi-Currency & Exchange Rate Utility ──────────────────────────────────
-// Uses https://github.com/fawazahmed0/exchange-api
-// Provides precise daily rates for 200+ currencies (including TWD, VND, IDR, etc.)
-// Primary: jsDelivr CDN (@fawazahmed0/currency-api)
-// Fallback: Cloudflare Pages (currency-api.pages.dev)
-// Secondary Fallback: frankfurter.app
+// Uses https://frankfurter.dev/ (v2 API) as primary source
+// Aggregates rates from 100+ central banks and official sources (including TWD, VND, IDR, etc.)
+// Primary: https://api.frankfurter.dev/v2/rates?base={base}
+// Fallback: fawazahmed0/exchange-api (jsDelivr CDN & Cloudflare Pages)
+// Secondary Fallback: Frankfurter v1 (api.frankfurter.dev/v1/latest)
 
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
@@ -82,14 +82,37 @@ export function getCurrencyDisplayCode(code: string): string {
   return meta?.displayCode ?? upper;
 }
 
+/** Normalizes raw currency rates map, setting base=1 and aliasing NTD to TWD. */
+function normalizeRates(
+  rawRates: Record<string, unknown>,
+  normBase: string
+): Record<string, number> {
+  const rates: Record<string, number> = {};
+  for (const [key, val] of Object.entries(rawRates)) {
+    if (typeof val === "number" && !isNaN(val)) {
+      rates[key.toUpperCase()] = val;
+    }
+  }
+
+  rates[normBase] = 1;
+
+  if (normBase === "TWD" || normBase === "NTD") {
+    rates["TWD"] = 1;
+    rates["NTD"] = 1;
+  } else if (rates["TWD"] !== undefined) {
+    rates["NTD"] = rates["TWD"];
+  }
+
+  return rates;
+}
+
 /**
  * Fetches exchange rates relative to a given base (default: USD).
- * Uses fawazahmed0/exchange-api (https://github.com/fawazahmed0/exchange-api):
- * - Primary: https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/{base}.min.json
- * - Fallback: https://latest.currency-api.pages.dev/v1/currencies/{base}.min.json
- * - Secondary Fallback: https://api.frankfurter.app/latest?from={base}
+ * - Primary: Frankfurter v2 (https://api.frankfurter.dev/v2/rates?base={base})
+ * - Fallback 1: fawazahmed0/exchange-api (jsDelivr CDN & Cloudflare Pages)
+ * - Fallback 2: Frankfurter v1 (https://api.frankfurter.dev/v1/latest?base={base})
  *
- * Supports precise exchange rates for 200+ currencies including TWD, VND, IDR, etc.
+ * Supports precise exchange rates for 100+ currencies including TWD, VND, IDR, etc.
  */
 export async function getExchangeRates(base = "USD", forceRefresh = false): Promise<Record<string, number>> {
   const normBase = (base === "NTD" ? "TWD" : base || "USD").toUpperCase();
@@ -107,21 +130,49 @@ export async function getExchangeRates(base = "USD", forceRefresh = false): Prom
     try {
       return await fetch(url, {
         signal: controller.signal,
-        next: { revalidate: 3600 },
+        ...(forceRefresh ? { cache: "no-store" } : { next: { revalidate: 3600 } }),
       });
     } finally {
       clearTimeout(timer);
     }
   };
 
-  // Try 1: jsDelivr CDN from @fawazahmed0/currency-api
-  // Try 2: Cloudflare Pages fallback
-  const endpoints = [
+  // Try 1: Frankfurter v2 API (https://frankfurter.dev/)
+  try {
+    const frankfurterV2Url = `https://api.frankfurter.dev/v2/rates?base=${normBase}`;
+    const res = await fetchWithTimeout(frankfurterV2Url, 6000);
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        const rawRates: Record<string, unknown> = {};
+        for (const item of data) {
+          if (item && typeof item.quote === "string" && typeof item.rate === "number") {
+            rawRates[item.quote] = item.rate;
+          }
+        }
+        if (Object.keys(rawRates).length > 0) {
+          const rates = normalizeRates(rawRates, normBase);
+          ratesCacheMap[normBase] = {
+            rates,
+            fetchedAt: now,
+            base: normBase,
+            date: typeof data[0]?.date === "string" ? data[0].date : undefined,
+          };
+          return rates;
+        }
+      }
+    }
+  } catch (err) {
+    console.error("[currency] Primary Frankfurter v2 fetch failed:", err);
+  }
+
+  // Try 2: fawazahmed0/exchange-api (jsDelivr CDN & Cloudflare Pages fallback)
+  const fallbackEndpoints = [
     `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/${baseKey}.min.json`,
     `https://latest.currency-api.pages.dev/v1/currencies/${baseKey}.min.json`,
   ];
 
-  for (const url of endpoints) {
+  for (const url of fallbackEndpoints) {
     try {
       const res = await fetchWithTimeout(url, 6000);
       if (!res.ok) continue;
@@ -130,31 +181,13 @@ export async function getExchangeRates(base = "USD", forceRefresh = false): Prom
       const rawRates = data?.[baseKey];
 
       if (rawRates && typeof rawRates === "object") {
-        const rates: Record<string, number> = {};
-        for (const [key, val] of Object.entries(rawRates)) {
-          if (typeof val === "number" && !isNaN(val)) {
-            rates[key.toUpperCase()] = val;
-          }
-        }
-
-        // Base currency itself is 1
-        rates[normBase] = 1;
-
-        // Alias NTD to TWD
-        if (normBase === "TWD" || normBase === "NTD") {
-          rates["TWD"] = 1;
-          rates["NTD"] = 1;
-        } else if (rates["TWD"] !== undefined) {
-          rates["NTD"] = rates["TWD"];
-        }
-
+        const rates = normalizeRates(rawRates, normBase);
         ratesCacheMap[normBase] = {
           rates,
           fetchedAt: now,
           base: normBase,
           date: data?.date,
         };
-
         return rates;
       }
     } catch {
@@ -162,14 +195,13 @@ export async function getExchangeRates(base = "USD", forceRefresh = false): Prom
     }
   }
 
-  // Try 3: Frankfurter API as a secondary backup
+  // Try 3: Frankfurter v1 API as a secondary backup
   try {
-    const frankfurterUrl = `https://api.frankfurter.app/latest?from=${normBase}`;
-    const res = await fetchWithTimeout(frankfurterUrl, 5000);
+    const frankfurterV1Url = `https://api.frankfurter.dev/v1/latest?base=${normBase}`;
+    const res = await fetchWithTimeout(frankfurterV1Url, 5000);
     if (res.ok) {
       const data = await res.json();
-      const rates: Record<string, number> = { ...(data.rates ?? {}) };
-      rates[normBase] = 1;
+      const rates = normalizeRates(data?.rates ?? {}, normBase);
 
       if (!rates["TWD"]) {
         const usdRate = rates["USD"] ?? 1;
@@ -183,11 +215,16 @@ export async function getExchangeRates(base = "USD", forceRefresh = false): Prom
         rates["VND"] = usdRate * 25537;
       }
 
-      ratesCacheMap[normBase] = { rates, fetchedAt: now, base: normBase };
+      ratesCacheMap[normBase] = {
+        rates,
+        fetchedAt: now,
+        base: normBase,
+        date: data?.date,
+      };
       return rates;
     }
   } catch (err) {
-    console.error("[currency] Secondary Frankfurter fallback failed:", err);
+    console.error("[currency] Secondary Frankfurter v1 fallback failed:", err);
   }
 
   // Return any existing memory cache (even if expired)

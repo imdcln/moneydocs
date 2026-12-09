@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { signOut } from "next-auth/react";
 import { getClientDeviceId } from "@/lib/clientDevice";
+import { clearUserClientCache } from "@/lib/clientCache";
 
 /**
  * SessionDeviceWatcher operates like WhatsApp Web session monitoring:
@@ -41,6 +42,7 @@ export default function SessionDeviceWatcher() {
             } catch {}
 
             try {
+              clearUserClientCache();
               await signOut({ redirect: false });
             } catch {}
 

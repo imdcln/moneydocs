@@ -355,7 +355,7 @@ export default function EventModal({
                   </button>
 
                   {walletDropdownOpen && (
-                    <div className="absolute right-0 top-[calc(100%+6px)] z-[85] w-64 max-w-[calc(100vw-2rem)] bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left max-h-64">
+                    <div className="absolute right-0 top-[calc(100%+6px)] z-[85] w-64 max-w-[calc(100vw-2rem)] glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left max-h-64">
                       <button
                         type="button"
                         onClick={(e) => {

@@ -67,6 +67,9 @@ export default function EventsPage() {
 
   useEffect(() => {
     fetchEvents();
+    const onTxChanged = () => fetchEvents();
+    window.addEventListener("transaction-added", onTxChanged);
+    return () => window.removeEventListener("transaction-added", onTxChanged);
   }, []);
 
   const openAddModal = () => {

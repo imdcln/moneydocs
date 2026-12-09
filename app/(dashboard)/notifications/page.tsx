@@ -85,6 +85,8 @@ export default function NotificationsPage() {
   const [activeFilter, setActiveFilter] = useState<(typeof TYPE_FILTERS)[number]>("ALL");
   const [toast, setToast] = useState<{ msg: string; color?: string } | null>(null);
   const [respondingInviteId, setRespondingInviteId] = useState<string | null>(null);
+  const [showDeleteAllConfirm, setShowDeleteAllConfirm] = useState(false);
+  const [deletingAll, setDeletingAll] = useState(false);
 
   const showToast = (msg: string, color = "#22c55e") => {
     setToast({ msg, color });
@@ -143,10 +145,22 @@ export default function NotificationsPage() {
   };
 
   const clearAll = async () => {
-    await fetch("/api/notifications?all=true", { method: "DELETE" });
-    setNotifications([]);
-    setUnreadCount(0);
-    showToast("All notifications cleared");
+    setDeletingAll(true);
+    try {
+      const res = await fetch("/api/notifications?all=true", { method: "DELETE" });
+      if (!res.ok) {
+        showToast("Failed to delete notifications. Please try again.", "#ef4444");
+        return;
+      }
+      setNotifications([]);
+      setUnreadCount(0);
+      setShowDeleteAllConfirm(false);
+      showToast("All notifications deleted");
+    } catch {
+      showToast("Failed to delete notifications. Please try again.", "#ef4444");
+    } finally {
+      setDeletingAll(false);
+    }
   };
 
   // Auto-schedule daily recap at 23:00 device local time (1 h before midnight)
@@ -254,6 +268,16 @@ export default function NotificationsPage() {
             >
               <CheckCheck className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Mark all read</span>
+            </button>
+          )}
+          {notifications.length > 0 && (
+            <button
+              onClick={() => setShowDeleteAllConfirm(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-xs text-red-400 hover:text-red-300 transition-colors cursor-pointer"
+              title="Delete all notifications"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Delete all</span>
             </button>
           )}
           <button
@@ -458,12 +482,47 @@ export default function NotificationsPage() {
 
           {notifications.length > 0 && (
             <button
-              onClick={clearAll}
-              className="w-full py-3 text-xs text-slate-500 hover:text-red-400 transition-colors text-center"
+              onClick={() => setShowDeleteAllConfirm(true)}
+              className="w-full py-3 text-xs text-slate-500 hover:text-red-400 transition-colors text-center cursor-pointer"
             >
-              Clear all notifications
+              Delete all notifications
             </button>
           )}
+        </div>
+      )}
+
+      {/* ── Delete All Confirmation Modal ── */}
+      {showDeleteAllConfirm && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+          <div className="w-full max-w-sm bg-[#16181e] border border-white/10 rounded-3xl p-5 space-y-4 shadow-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-red-500/10 text-red-400 flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <div className="text-center">
+              <h3 className="text-white font-bold text-base">Delete all notifications?</h3>
+              <p className="text-slate-400 text-xs mt-1 leading-relaxed">
+                All notifications will be permanently removed. This action cannot be undone.
+              </p>
+            </div>
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowDeleteAllConfirm(false)}
+                disabled={deletingAll}
+                className="flex-1 py-3 rounded-xl bg-white/5 text-slate-300 font-semibold text-xs hover:bg-white/10 cursor-pointer transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={clearAll}
+                disabled={deletingAll}
+                className="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs cursor-pointer transition-colors disabled:opacity-50"
+              >
+                {deletingAll ? "Deleting…" : "Delete all"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

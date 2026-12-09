@@ -140,18 +140,23 @@ function ReportContent() {
   };
 
   useEffect(() => {
-    Promise.all([
-      fetch("/api/finance/transactions?limit=1000").then((r) => r.json()),
-      fetch("/api/finance/wallets").then((r) => r.json()),
-      fetch("/api/finance/user").then((r) => r.json()),
-      fetch("/api/finance/exchange-rates").then((r) => r.json()),
-    ]).then(([txData, walletData, userData, rateData]) => {
-      setTransactions(txData.transactions ?? []);
-      setWallets(walletData.wallets ?? []);
-      if (userData.user?.baseCurrency) setUserCurrency(userData.user.baseCurrency);
-      if (rateData.rates) setRates(rateData.rates);
-      setLoading(false);
-    });
+    const fetchReportData = () => {
+      Promise.all([
+        fetch("/api/finance/transactions?limit=1000").then((r) => r.json()),
+        fetch("/api/finance/wallets").then((r) => r.json()),
+        fetch("/api/finance/user").then((r) => r.json()),
+        fetch("/api/finance/exchange-rates").then((r) => r.json()),
+      ]).then(([txData, walletData, userData, rateData]) => {
+        setTransactions(txData.transactions ?? []);
+        setWallets(walletData.wallets ?? []);
+        if (userData.user?.baseCurrency) setUserCurrency(userData.user.baseCurrency);
+        if (rateData.rates) setRates(rateData.rates);
+        setLoading(false);
+      });
+    };
+    fetchReportData();
+    window.addEventListener("transaction-added", fetchReportData);
+    return () => window.removeEventListener("transaction-added", fetchReportData);
   }, []);
 
   const selectedWallet =
@@ -553,22 +558,18 @@ function ReportContent() {
 
       return Object.values(parentMap)
         .map((p) => {
-          const activeSubs = Object.values(p.subs).filter(
-            (s) => s.total > 0 || s.prevTotal > 0 || s.transactions.length > 0
-          );
-          const currentActiveSubs = Object.values(p.subs).filter(
+          const rawSubs = Object.values(p.subs);
+          const activeSubs = rawSubs.filter(
             (s) => s.total > 0 || s.transactions.length > 0
           );
           const hasDirect = p.directTotal > 0 || p.directTransactions.length > 0;
 
           // Rule: If at a parent category only one sub-category is used (and no direct parent spending),
           // don't put sub-category below it, directly put it as a category with no parent category.
-          const isSingleSub =
-            !hasDirect &&
-            (currentActiveSubs.length === 1 || (currentActiveSubs.length === 0 && activeSubs.length === 1));
+          const isSingleSub = !hasDirect && activeSubs.length === 1;
 
           if (isSingleSub) {
-            const singleSub = currentActiveSubs[0] || activeSubs[0];
+            const singleSub = activeSubs[0];
             return {
               parentId: p.parentId,
               parentName: singleSub.subName,
@@ -603,7 +604,7 @@ function ReportContent() {
 
           // If parent category has direct spending AND child categories done transactions,
           // include direct spending as a sub-category so the breakdown transparently accounts for parent total
-          if (hasChildTransactions && (p.directTotal > 0 || p.directTransactions.length > 0 || p.directPrevTotal > 0)) {
+          if (hasChildTransactions && hasDirect) {
             subCategories.unshift({
               subId: "_direct",
               subName: `${p.parentName} (General)`,
@@ -618,7 +619,7 @@ function ReportContent() {
           }
 
           const total = p.directTotal + activeSubs.reduce((s, c) => s + c.total, 0);
-          const prevTotal = p.directPrevTotal + activeSubs.reduce((s, c) => s + c.prevTotal, 0);
+          const prevTotal = p.directPrevTotal + rawSubs.reduce((s, c) => s + c.prevTotal, 0);
 
           const allTransactions = [...p.directTransactions];
           activeSubs.forEach((s) => allTransactions.push(...s.transactions));
@@ -642,7 +643,7 @@ function ReportContent() {
             transactions: allTransactions,
           };
         })
-        .filter((p) => p.total > 0 || p.prevTotal > 0 || p.transactions.length > 0)
+        .filter((p) => p.total > 0 || p.transactions.length > 0)
         .sort((a, b) => b.total - a.total);
     };
 
@@ -771,10 +772,8 @@ function ReportContent() {
 
       return Object.values(parentMap)
         .map((p) => {
-          const activeSubs = Object.values(p.subs).filter(
-            (s) => s.remainingTotal > 0 || s.prevRemainingTotal > 0 || s.transactions.length > 0
-          );
-          const currentActiveSubs = Object.values(p.subs).filter(
+          const rawSubs = Object.values(p.subs);
+          const activeSubs = rawSubs.filter(
             (s) => s.remainingTotal > 0 || s.transactions.length > 0
           );
           const hasDirect =
@@ -783,12 +782,10 @@ function ReportContent() {
 
           // Rule: If at a parent category only one sub-category is used (and no direct parent debt/loan),
           // don't put sub-category below it, directly put it as a category with no parent category.
-          const isSingleSub =
-            !hasDirect &&
-            (currentActiveSubs.length === 1 || (currentActiveSubs.length === 0 && activeSubs.length === 1));
+          const isSingleSub = !hasDirect && activeSubs.length === 1;
 
           if (isSingleSub) {
-            const singleSub = currentActiveSubs[0] || activeSubs[0];
+            const singleSub = activeSubs[0];
             return {
               parentId: p.parentId,
               parentName: singleSub.subName,
@@ -821,7 +818,7 @@ function ReportContent() {
             transactions: s.transactions,
           }));
 
-          if (hasChildTransactions && (p.directRemainingTotal > 0 || p.directTransactions.length > 0 || p.directPrevRemainingTotal > 0)) {
+          if (hasChildTransactions && hasDirect) {
             subCategories.unshift({
               subId: "_direct",
               subName: `${p.parentName} (General)`,
@@ -838,7 +835,7 @@ function ReportContent() {
           const total = p.directTotal + activeSubs.reduce((s, c) => s + c.total, 0);
           const remainingTotal = p.directRemainingTotal + activeSubs.reduce((s, c) => s + c.remainingTotal, 0);
           const repaidTotal = p.directRepaidTotal + activeSubs.reduce((s, c) => s + c.repaidTotal, 0);
-          const prevRemainingTotal = p.directPrevRemainingTotal + activeSubs.reduce((s, c) => s + c.prevRemainingTotal, 0);
+          const prevRemainingTotal = p.directPrevRemainingTotal + rawSubs.reduce((s, c) => s + c.prevRemainingTotal, 0);
 
           const allTransactions = [...p.directTransactions];
           activeSubs.forEach((s) => allTransactions.push(...s.transactions));
@@ -862,7 +859,7 @@ function ReportContent() {
             transactions: allTransactions,
           };
         })
-        .filter((p) => p.remainingTotal > 0 || p.prevRemainingTotal > 0 || p.transactions.length > 0)
+        .filter((p) => p.remainingTotal > 0 || p.transactions.length > 0)
         .sort((a, b) => b.remainingTotal - a.remainingTotal);
     };
 

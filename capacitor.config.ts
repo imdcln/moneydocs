@@ -29,25 +29,28 @@ const config: CapacitorConfig = {
   android: {
     // Allow mixed content (not needed in production but useful for dev)
     allowMixedContent: false,
-    // Use system WebView (not bundled) — smaller APK
-    captureInput: true,
+    // Must be false so Android WebView uses its native InputConnection.
+    // captureInput: true replaces it with a dummy BaseInputConnection, which
+    // breaks IME keyboards (e.g. Mandarin/Pinyin) and copy/paste in inputs.
+    captureInput: false,
     // Back button behaviour: go back in history instead of closing the app
     // (handled in the app itself; Capacitor respects history.back())
   },
 
   // ─── iOS settings ────────────────────────────────────────────────────────
   ios: {
-    contentInset: 'automatic',
+    contentInset: 'never',
     // Allow the WKWebView to handle Google OAuth
     allowsLinkPreview: false,
   },
 
   // ─── Plugin defaults ─────────────────────────────────────────────────────
   plugins: {
-    // StatusBar: match your app's dark theme
+    // StatusBar: draw edge-to-edge behind the status bar on dark theme
     StatusBar: {
+      overlaysWebView: true,
       style: 'dark',
-      backgroundColor: '#0f172a',
+      backgroundColor: '#0c0d10',
     },
     SplashScreen: {
       launchShowDuration: 2000,

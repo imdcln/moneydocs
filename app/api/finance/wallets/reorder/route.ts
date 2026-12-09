@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import User from "@/models/User";
 
-export async function POST(req: NextRequest) {
+async function handleReorder(req: NextRequest) {
   const session = await auth();
   if (!session?.user?.email) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -12,14 +12,28 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { walletIds } = body;
+    let rawIds: unknown[] | null = null;
 
-    if (!Array.isArray(walletIds)) {
-      return NextResponse.json({ error: "walletIds must be an array" }, { status: 400 });
+    if (Array.isArray(body?.walletIds)) {
+      rawIds = body.walletIds;
+    } else if (Array.isArray(body?.wallets)) {
+      const sorted = [...body.wallets].sort(
+        (a: { order?: unknown }, b: { order?: unknown }) =>
+          (typeof a?.order === "number" ? a.order : 0) -
+          (typeof b?.order === "number" ? b.order : 0)
+      );
+      rawIds = sorted.map((w: { id?: unknown; _id?: unknown }) => w?.id ?? w?._id);
     }
 
-    const validObjectIds = walletIds
-      .filter((id) => typeof id === "string" && mongoose.Types.ObjectId.isValid(id))
+    if (!rawIds) {
+      return NextResponse.json(
+        { error: "walletIds must be an array" },
+        { status: 400 }
+      );
+    }
+
+    const validObjectIds = rawIds
+      .filter((id): id is string => typeof id === "string" && mongoose.Types.ObjectId.isValid(id))
       .map((id) => new mongoose.Types.ObjectId(id));
 
     await connectDB();
@@ -28,9 +42,20 @@ export async function POST(req: NextRequest) {
       { $set: { walletOrder: validObjectIds } }
     );
 
-    return NextResponse.json({ success: true, walletOrder: walletIds });
+    return NextResponse.json({
+      success: true,
+      walletOrder: validObjectIds.map((id) => id.toString()),
+    });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Internal server error";
     return NextResponse.json({ error: message }, { status: 500 });
   }
+}
+
+export async function POST(req: NextRequest) {
+  return handleReorder(req);
+}
+
+export async function PUT(req: NextRequest) {
+  return handleReorder(req);
 }

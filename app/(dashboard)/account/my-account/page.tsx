@@ -31,6 +31,7 @@ import { useTheme } from "@/context/ThemeContext";
 import { GoogleIcon } from "@/components/ui/AppIcons";
 import PageLoading from "@/components/ui/PageLoading";
 import { getClientDeviceId } from "@/lib/clientDevice";
+import { clearUserClientCache } from "@/lib/clientCache";
 import LoginAndSecuritySection from "@/components/admin/LoginAndSecuritySection";
 
 interface Device {
@@ -224,14 +225,12 @@ export default function MyAccountPage() {
               localStorage.setItem("dclne_profile_color", d.user.profileColor);
             }
           }
-          if (d.user.image !== undefined) {
-            setUserImage(d.user.image);
-            if (typeof window !== "undefined") {
-              if (d.user.image) {
-                localStorage.setItem("dclne_profile_image", d.user.image);
-              } else {
-                localStorage.removeItem("dclne_profile_image");
-              }
+          setUserImage(d.user.image || null);
+          if (typeof window !== "undefined") {
+            if (d.user.image) {
+              localStorage.setItem("dclne_profile_image", d.user.image);
+            } else {
+              localStorage.removeItem("dclne_profile_image");
             }
           }
         }
@@ -298,14 +297,12 @@ export default function MyAccountPage() {
             localStorage.setItem("dclne_profile_color", userData.user.profileColor);
           }
         }
-        if (userData.user.image !== undefined) {
-          setUserImage(userData.user.image);
-          if (typeof window !== "undefined") {
-            if (userData.user.image) {
-              localStorage.setItem("dclne_profile_image", userData.user.image);
-            } else {
-              localStorage.removeItem("dclne_profile_image");
-            }
+        setUserImage(userData.user.image || null);
+        if (typeof window !== "undefined") {
+          if (userData.user.image) {
+            localStorage.setItem("dclne_profile_image", userData.user.image);
+          } else {
+            localStorage.removeItem("dclne_profile_image");
           }
         }
       }
@@ -487,6 +484,7 @@ export default function MyAccountPage() {
       });
       const data = await res.json();
       if (res.ok) {
+        clearUserClientCache();
         resetColor();
         signOut({ callbackUrl: "/auth/signin" });
       } else {
@@ -909,7 +907,7 @@ export default function MyAccountPage() {
       {/* Sign Out Button at very bottom of the page */}
       <div className="pt-8">
         <button
-          onClick={() => { resetColor(); signOut({ callbackUrl: "/auth/signin" }); }}
+          onClick={() => { clearUserClientCache(); resetColor(); signOut({ callbackUrl: "/auth/signin" }); }}
           className="w-full py-4 rounded-2xl bg-red-500/10 hover:bg-red-500/20 text-red-400 font-bold text-sm border border-red-500/20 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-red-500/5 active:scale-[0.99]"
         >
           <LogOut className="w-4 h-4" />

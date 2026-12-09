@@ -34,53 +34,78 @@ export async function processRepeatingBudgets(userId: mongoose.Types.ObjectId): 
 
   for (const b of expiredRecurring) {
     if (!b.startDate || !b.endDate) continue;
-    let currStart = new Date(b.startDate);
-    let currEnd = new Date(b.endDate);
-    const pType = (b.periodType as BudgetPeriodType) || "MONTH";
 
-    while (currEnd < now) {
-      const nextRange = getNextPeriodRange(pType, currStart, currEnd);
-      currStart = nextRange.startDate;
-      currEnd = nextRange.endDate;
+    // Atomically claim this expired budget so concurrent requests cannot duplicate it
+    const claimed = await Budget.findOneAndUpdate(
+      { _id: b._id, repeat: true },
+      { $set: { repeat: false } },
+      { new: false }
+    );
+    if (!claimed) continue;
 
-      // Check if a recurring budget was already generated for this new period
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const query: Record<string, any> = {
-        userId,
-        category: b.category,
-        startDate: currStart,
-      };
-      if (b.walletId) query.walletId = b.walletId;
-      else query.walletId = { $in: [null, undefined] };
-      if (b.subCategory) query.subCategory = b.subCategory;
-      else query.subCategory = { $in: [null, ""] };
+    try {
+      let currStart = new Date(b.startDate);
+      let currEnd = new Date(b.endDate);
+      const pType = (b.periodType as BudgetPeriodType) || "MONTH";
 
-      const existing = await Budget.findOne(query);
-      if (!existing) {
+      while (currEnd < now) {
+        const nextRange = getNextPeriodRange(pType, currStart, currEnd);
+        currStart = nextRange.startDate;
+        currEnd = nextRange.endDate;
         const nextMonthYear = computeBudgetMonthYear(currStart, currEnd);
-        await Budget.create({
-          userId,
-          walletId: b.walletId,
-          currency: b.currency,
-          name: b.name,
-          category: b.category,
-          subCategory: b.subCategory,
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          categories: (b as any).categories,
-          amountLimit: b.amountLimit,
-          monthYear: nextMonthYear,
-          periodType: pType,
-          startDate: currStart,
-          endDate: currEnd,
-          repeat: true,
-          order: (b as any).order ?? 0,
-        });
-      }
-    }
 
-    // Deactivate repeat on the past period so it doesn't process again
-    b.repeat = false;
-    await b.save();
+        // Check if a budget already exists for this category/wallet/period
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const query: Record<string, any> = {
+          userId,
+        };
+        if (b.category === "ALL_CATEGORIES" || b.category === "ALL") {
+          query.category = { $in: ["ALL_CATEGORIES", "ALL"] };
+        } else {
+          query.category = b.category;
+        }
+        if (b.walletId) query.walletId = b.walletId;
+        else query.walletId = { $in: [null, undefined] };
+        if (b.subCategory) query.subCategory = b.subCategory;
+        else query.subCategory = { $in: [null, ""] };
+
+        if (pType === "MONTH") {
+          query.periodType = { $in: ["MONTH", null, undefined] };
+          query.monthYear = nextMonthYear;
+        } else {
+          query.periodType = pType;
+          query.startDate = { $lte: new Date(currEnd.getTime() - 24 * 60 * 60 * 1000) };
+          query.endDate = { $gte: new Date(currStart.getTime() + 24 * 60 * 60 * 1000) };
+        }
+
+        const existing = await Budget.findOne(query);
+        if (!existing) {
+          const isCurrentOrFuture = currEnd >= now;
+          await Budget.create({
+            userId,
+            walletId: b.walletId,
+            currency: b.currency,
+            name: b.name,
+            category: b.category,
+            subCategory: b.subCategory,
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            categories: (b as any).categories,
+            amountLimit: b.amountLimit,
+            monthYear: nextMonthYear,
+            periodType: pType,
+            startDate: currStart,
+            endDate: currEnd,
+            repeat: isCurrentOrFuture,
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            order: (b as any).order ?? 0,
+          });
+        }
+      }
+    } catch (err) {
+      // Restore repeat flag if renewal failed so it can retry on the next request
+      await Budget.updateOne({ _id: b._id }, { $set: { repeat: true } }).catch(() => {});
+      throw err;
+    }
   }
 }
 

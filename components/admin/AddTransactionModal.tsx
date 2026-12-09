@@ -29,7 +29,7 @@ import {
   SupportedCurrency,
   getCurrencyDisplayCode,
 } from "@/lib/currency";
-import { getCategoryDisplayName, isLoanCategory, isDebtCategory } from "@/lib/categories";
+import { getCategoryDisplayName, isLoanCategory, isDebtCategory, isClaimableCategory } from "@/lib/categories";
 import CategoryIcon from "@/components/ui/CategoryIcon";
 import CategoryPickerModal from "./CategoryPickerModal";
 import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
@@ -37,6 +37,7 @@ import WithPeopleModal from "./WithPeopleModal";
 import SelectEventModal from "./SelectEventModal";
 import { CustomKeypadDrawer, safeEvaluateMath } from "./CustomKeypad";
 import { useWalletContext } from "@/hooks/useWalletContext";
+import { useToast } from "@/components/ui/Toast";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import { CalendarIcon, CustomDatePicker } from "@/components/ui/AppIcons";
 
@@ -44,6 +45,7 @@ type TabType = "EXPENSE" | "INCOME" | "DEBT" | "RECEIVABLE";
 
 export default function AddTransactionModal() {
   const router = useRouter();
+  const { toast } = useToast();
   const { isOpen, closeModal } = useAdminModal();
   const [activeTab, setActiveTab] = useState<TabType>("EXPENSE");
 
@@ -519,8 +521,10 @@ export default function AddTransactionModal() {
           return;
         }
         handleClose();
-        router.refresh();
+        refreshWallets();
         if (typeof window !== "undefined") window.dispatchEvent(new Event("transaction-added"));
+        router.refresh();
+        toast("Transactions added — balances & budgets updated", "success");
       } catch {
         setError("Network error. Please try again.");
       } finally {
@@ -544,10 +548,7 @@ export default function AddTransactionModal() {
     setSaving(true); setError("");
 
     const trimmedDesc = description.trim();
-    const defaultTitle =
-      activeTab === "RECEIVABLE" && debtParty.trim()
-        ? `Lent to ${debtParty.trim()}`
-        : getCategoryDisplayName(category, subCategory);
+    const defaultTitle = getCategoryDisplayName(category, subCategory);
     const payload = {
       type: activeTab,
       title: trimmedDesc || defaultTitle,
@@ -574,8 +575,11 @@ export default function AddTransactionModal() {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
       });
       if (!res.ok) { const err = await res.json(); setError(err.error ?? "Failed to save transaction."); setSaving(false); return; }
-      handleClose(); router.refresh();
+      handleClose();
+      refreshWallets();
       if (typeof window !== "undefined") window.dispatchEvent(new Event("transaction-added"));
+      router.refresh();
+      toast("Transaction added — balances & budgets updated", "success");
     } catch { setError("Network error. Please try again."); }
     finally { setSaving(false); }
   };
@@ -685,7 +689,9 @@ export default function AddTransactionModal() {
               {(activeTab === "DEBT" || activeTab === "RECEIVABLE") && (() => {
                 const fullText =
                   activeTab === "RECEIVABLE"
-                    ? "Receivable: money you lent to someone. Deducts from your wallet now; adds back automatically when you mark it as collected."
+                    ? isClaimableCategory(category, subCategory)
+                      ? "Claimable: pending money owed to you (e.g. salary, refund). No wallet change now; adds to your wallet when claimed."
+                      : "Lent: money you lent to someone. Deducts from your wallet now; adds back automatically when collected."
                     : isLoanCategory(category, subCategory)
                     ? "Loan: money borrowed from someone else. Adds to your wallet now; deducts when you Return Loan."
                     : isDebtCategory(category, subCategory)
@@ -1094,41 +1100,44 @@ export default function AddTransactionModal() {
               </div>
               )}
 
-              {/* Receivable Borrower & Optional Due Date */}
-              {!isSplitMode && activeTab === "RECEIVABLE" && (
-                <div className="space-y-2.5 p-3.5 rounded-2xl bg-cyan-500/5 border border-cyan-500/20">
-                  <div>
-                    <label className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300/80 block mb-1">
-                      Borrower / Person
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Who owes you? (e.g. Alex, Sarah)"
-                      value={debtParty}
-                      onFocus={() => setIsKeypadOpen(false)}
-                      enterKeyHint="done"
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          (e.target as HTMLInputElement).blur();
-                        }
-                      }}
-                      onChange={(e) => setDebtParty(e.target.value)}
-                      className="w-full bg-[#1a1c22] border border-white/8 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-cyan-400/40"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Due Date (optional)</label>
-                    <div className="w-full bg-[#1a1c22] border border-white/8 rounded-xl px-2 py-1.5">
-                      <CustomDatePicker
-                        value={debtDueDate}
-                        onChange={setDebtDueDate}
-                        placeholder="Select due date"
+              {/* Receivable Borrower/Source & Optional Due Date */}
+              {!isSplitMode && activeTab === "RECEIVABLE" && (() => {
+                const isClaimable = isClaimableCategory(category, subCategory);
+                return (
+                  <div className="space-y-3 p-3.5 rounded-2xl bg-cyan-500/5 border border-cyan-500/20">
+                    <div>
+                      <label className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300/80 block mb-1">
+                        {isClaimable ? "Payer / Source" : "Borrower / Person"}
+                      </label>
+                      <input
+                        type="text"
+                        placeholder={isClaimable ? "From whom? (e.g. Company, Client)" : "Who owes you? (e.g. Alex, Sarah)"}
+                        value={debtParty}
+                        onFocus={() => setIsKeypadOpen(false)}
+                        enterKeyHint="done"
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            (e.target as HTMLInputElement).blur();
+                          }
+                        }}
+                        onChange={(e) => setDebtParty(e.target.value)}
+                        className="w-full bg-[#1a1c22] border border-white/8 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-cyan-400/40"
                       />
                     </div>
+                    <div>
+                      <label className="text-[10px] text-slate-400 block mb-1">Due Date (optional)</label>
+                      <div className="w-full bg-[#1a1c22] border border-white/8 rounded-xl px-2 py-1.5">
+                        <CustomDatePicker
+                          value={debtDueDate}
+                          onChange={setDebtDueDate}
+                          placeholder="Select due date"
+                        />
+                      </div>
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Split Receipt Toggle — only for Expense */}
               {activeTab === "EXPENSE" && (

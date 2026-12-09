@@ -37,8 +37,12 @@ export async function GET(req: NextRequest) {
   const walletId = searchParams.get("walletId");
   const mode = searchParams.get("mode") || searchParams.get("status");
 
-  // Fire-and-forget auto-renewal in background (non-blocking)
-  processRepeatingBudgets(userObjectId).catch(() => {});
+  // Auto-renew repeating budgets before querying so newly created budgets appear immediately
+  try {
+    await processRepeatingBudgets(userObjectId);
+  } catch (err) {
+    console.error("processRepeatingBudgets error:", err);
+  }
 
   const [yearStr, monthStr] = monthYearParam.split("-");
   const year = parseInt(yearStr, 10);

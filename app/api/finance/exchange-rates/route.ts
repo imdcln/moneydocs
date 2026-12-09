@@ -10,7 +10,7 @@ export async function GET(request: Request) {
     const res = NextResponse.json({
       base,
       rates,
-      provider: "fawazahmed0/exchange-api",
+      provider: "frankfurter.dev",
       timestamp: Date.now(),
     });
     // Exchange rates update at most once a day — cache on the client for 1 hour,

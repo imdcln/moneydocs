@@ -48,6 +48,17 @@ export function invalidateCache(...keys: string[]): void {
   }
 }
 
+export function clearUserClientCache(): void {
+  if (typeof window === "undefined") return;
+  invalidateCache(CACHE_KEYS.USER, CACHE_KEYS.WALLETS);
+  try {
+    localStorage.removeItem("dclne_profile_color");
+    localStorage.removeItem("dclne_profile_image");
+  } catch {
+    // ignore
+  }
+}
+
 // Well-known cache keys used across pages
 export const CACHE_KEYS = {
   USER: "moneydocs_user",

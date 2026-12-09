@@ -142,8 +142,8 @@ function SpendingReportView({
     const parsedCategories: ParentCategorySpendItem[] = Object.values(parentMap)
       .map((p) => {
         const rawSubs = Object.values(p.subs);
-        // Only active subcategories that had spending in either current or previous month
-        const activeSubs = rawSubs.filter((s) => s.cur > 0 || s.prev > 0);
+        // Only active subcategories that had spending in the current month
+        const activeSubs = rawSubs.filter((s) => s.cur > 0);
         const hasChildTransactions = activeSubs.length > 0;
 
         const subCategories: SubCategorySpendItem[] = activeSubs.map((s) => ({
@@ -153,9 +153,9 @@ function SpendingReportView({
           prev: Math.round(s.prev),
         }));
 
-        // If parent category has direct spending AND child categories done transactions,
+        // If parent category has direct spending AND child categories have transactions,
         // include direct spending as a sub-category so the breakdown transparently accounts for parent total
-        if (hasChildTransactions && (p.directCur > 0 || p.directPrev > 0)) {
+        if (hasChildTransactions && p.directCur > 0) {
           subCategories.unshift({
             subId: "_direct",
             subName: `${p.parentName} (General)`,
@@ -165,9 +165,9 @@ function SpendingReportView({
           });
         }
 
-        // Sum up direct + all child categories
+        // Sum up direct + all child categories (keep full previous month total for parent comparison)
         const cur = Math.round(p.directCur + activeSubs.reduce((s, c) => s + c.cur, 0));
-        const prev = Math.round(p.directPrev + activeSubs.reduce((s, c) => s + c.prev, 0));
+        const prev = Math.round(p.directPrev + rawSubs.reduce((s, c) => s + c.prev, 0));
 
         // Sort subcategories by cur descending, then prev descending
         subCategories.sort((a, b) => b.cur - a.cur || b.prev - a.prev);
@@ -183,7 +183,7 @@ function SpendingReportView({
           subCategories,
         };
       })
-      .filter((p) => p.cur > 0 || p.prev > 0)
+      .filter((p) => p.cur > 0)
       .sort((a, b) => b.cur - a.cur || b.prev - a.prev);
 
     const topCategory = parsedCategories.find((c) => c.cur > 0) ?? null;
@@ -557,6 +557,21 @@ export default function MonthlySpendingReportChart({
   const selectedPrev = selectedPoint?.previous ?? 0;
   const formattedSelectedDate = `${String(selectedDay).padStart(2, "0")}/${String(month).padStart(2, "0")}/${year}`;
 
+  const handleChartScrub = (state: {
+    activeTooltipIndex?: number | string | null;
+  }) => {
+    if (
+      state &&
+      state.activeTooltipIndex !== undefined &&
+      state.activeTooltipIndex !== null
+    ) {
+      const idx = Number(state.activeTooltipIndex);
+      if (!isNaN(idx)) {
+        setSelectedDay(idx + 1);
+      }
+    }
+  };
+
   // Slide transition style
   const bodyStyle: React.CSSProperties = isAnimating
     ? {
@@ -624,22 +639,13 @@ export default function MonthlySpendingReportChart({
             </div>
 
             {/* Cumulative Line Chart */}
-            <div className="w-full h-48 -ml-3">
+            <div className="w-full h-48 -ml-3 select-none touch-pan-y">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart
                   data={chartData}
-                  onMouseMove={(state) => {
-                    if (
-                      state &&
-                      state.activeTooltipIndex !== undefined &&
-                      state.activeTooltipIndex !== null
-                    ) {
-                      const idx = Number(state.activeTooltipIndex);
-                      if (!isNaN(idx)) {
-                        setSelectedDay(idx + 1);
-                      }
-                    }
-                  }}
+                  onMouseMove={handleChartScrub}
+                  onTouchMove={handleChartScrub}
+                  onClick={handleChartScrub}
                 >
                   <CartesianGrid
                     strokeDasharray="3 3"
@@ -739,7 +745,7 @@ export default function MonthlySpendingReportChart({
                 <div className="p-2.5 rounded-xl bg-[#1a1c24] border border-white/10 text-[11px] text-slate-300 leading-relaxed animate-fade-in">
                   <p className="font-semibold text-white mb-1">📈 Trending Report</p>
                   <p>Shows your <span className="text-red-400 font-semibold">cumulative spending</span> as it builds up day by day throughout this month (red line), compared to the same cumulative view of last month (grey line).</p>
-                  <p className="mt-1.5 text-slate-400">Hover over the chart to see the exact total spent up to any date. The pulsing dot marks today.</p>
+                  <p className="mt-1.5 text-slate-400">Hover or drag over the chart to see the exact total spent up to any date. The pulsing dot marks today.</p>
                 </div>
               )}
             </div>

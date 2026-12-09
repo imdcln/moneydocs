@@ -34,7 +34,7 @@ export async function GET() {
         id: rawUserId,
         name: user.name,
         email: user.email,
-        image: user.image,
+        image: user.image || null,
         authProvider,
         isVerified,
         hasPassword,
@@ -52,7 +52,7 @@ export async function GET() {
         profileColor: user.profileColor || "from-pink-500 to-rose-400",
       },
     });
-    userRes.headers.set("Cache-Control", "private, max-age=30, stale-while-revalidate=60");
+    userRes.headers.set("Cache-Control", "no-store, max-age=0");
     return userRes;
   } catch (error) {
     console.error("[user GET error]:", error);

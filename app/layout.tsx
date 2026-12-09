@@ -1,8 +1,9 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { Analytics } from "@vercel/analytics/next";
+import { TranslucentAmbientBg } from "@/components/TranslucentAmbientBg";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -15,6 +16,13 @@ const plusJakartaSans = Plus_Jakarta_Sans({
   variable: "--font-heading",
   display: "swap",
 });
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#0c0d10",
+};
 
 export const metadata: Metadata = {
   title: {
@@ -65,7 +73,7 @@ export default function RootLayout({
       <body
         className={`${inter.variable} ${plusJakartaSans.variable} font-sans bg-[#0c0d0f] text-slate-100 antialiased min-h-screen selection:bg-[var(--color-primary-subtle)] selection:text-[var(--color-primary-light)]`}
       >
-        <div aria-hidden="true" className="translucent-ambient-bg" />
+        <TranslucentAmbientBg />
         <ThemeProvider>
           {children}
         </ThemeProvider>

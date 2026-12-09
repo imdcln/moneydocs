@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   FileSpreadsheet,
   Droplets,
+  PiggyBank,
 } from "lucide-react";
 import GlobalCurrencyModal from "@/components/admin/GlobalCurrencyModal";
 import ThemeColorModal from "@/components/ThemeColorModal";
@@ -27,7 +28,7 @@ import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import { useTheme } from "@/context/ThemeContext";
 import { GoogleIcon } from "@/components/ui/AppIcons";
 import PageLoading from "@/components/ui/PageLoading";
-import { getCache, setCache, CACHE_KEYS, CACHE_TTL } from "@/lib/clientCache";
+import { getCache, setCache, clearUserClientCache, CACHE_KEYS, CACHE_TTL } from "@/lib/clientCache";
 
 interface Wallet {
   _id: string;
@@ -99,19 +100,17 @@ export default function AccountPage() {
           localStorage.setItem("dclne_profile_color", user.profileColor);
         }
       }
-      if (user.image !== undefined) {
-        setUserImage(user.image || null);
-        if (typeof window !== "undefined") {
-          if (user.image) {
-            localStorage.setItem("dclne_profile_image", user.image);
-          } else {
-            localStorage.removeItem("dclne_profile_image");
-          }
+      setUserImage(user.image || null);
+      if (typeof window !== "undefined") {
+        if (user.image) {
+          localStorage.setItem("dclne_profile_image", user.image);
+        } else {
+          localStorage.removeItem("dclne_profile_image");
         }
       }
     };
 
-    if (cachedUser && cachedWallets) {
+    if (cachedUser?.email && cachedWallets) {
       // Instant render from cache
       applyUserData(cachedUser);
       setWallets(cachedWallets);
@@ -120,8 +119,8 @@ export default function AccountPage() {
 
     // Always fetch fresh data (cache will be updated for next visit)
     Promise.all([
-      fetch("/api/finance/user").then((r) => r.json()).catch(() => ({})),
-      fetch("/api/finance/wallets").then((r) => r.json()).catch(() => ({})),
+      fetch("/api/finance/user", { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
+      fetch("/api/finance/wallets", { cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
     ]).then(([userData, walletData]) => {
       if (userData.user) {
         applyUserData(userData.user);
@@ -160,7 +159,7 @@ export default function AccountPage() {
 
   return (
     <div className="px-4 pt-3 pb-nav-safe max-w-lg mx-auto space-y-5">
-      {/* â”€â”€ Top Bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+      {/* ── Top Bar ──────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between py-1">
         <h1 className="text-white text-2xl font-bold tracking-tight">Account &amp; Settings</h1>
         <Link
@@ -335,10 +334,10 @@ export default function AccountPage() {
           <ChevronRight className="w-5 h-5 text-slate-500" />
         </Link>
 
-        {/* Global Currency Selector */}
-        <button
-          onClick={() => setIsCurrencyModalOpen(true)}
-          className="w-full flex items-center justify-between p-4 hover:bg-white/3 transition-colors text-left cursor-pointer"
+        {/* Savings Plan */}
+        <Link
+          href="/account/savings-plan"
+          className="flex items-center justify-between p-4 hover:bg-white/3 transition-colors cursor-pointer"
         >
           <div className="flex items-center gap-3.5">
             <div
@@ -348,18 +347,15 @@ export default function AccountPage() {
                 color: currentColor.primaryLight,
               }}
             >
-              <Globe2 className="w-5 h-5" />
+              <PiggyBank className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-white font-semibold text-sm">Global Currency</p>
-              <p className="text-slate-400 text-xs flex items-center gap-1.5 mt-0.5">
-                <CurrencyFlag flag={currencyMeta.flag} code={baseCurrency} className="text-sm" />
-                <span>{baseCurrency} ({currencyMeta.symbol})</span>
-              </p>
+              <p className="text-white font-semibold text-sm">Savings Plan</p>
+              <p className="text-slate-400 text-xs">Surplus goals, priority splits &amp; transfers</p>
             </div>
           </div>
           <ChevronRight className="w-5 h-5 text-slate-500" />
-        </button>
+        </Link>
 
         {/* Money Converter Calculator */}
         <Link
@@ -421,6 +417,26 @@ export default function AccountPage() {
           <ChevronRight className="w-5 h-5 text-slate-500" />
         </Link>
 
+        {/* Global Currency Selector */}
+        <button
+          onClick={() => setIsCurrencyModalOpen(true)}
+          className="w-full flex items-center justify-between p-4 hover:bg-white/3 transition-colors text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-3.5">
+            <div className="w-9 h-9 rounded-xl bg-slate-800 flex items-center justify-center text-slate-300">
+              <Globe2 className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-white font-semibold text-sm">Global Currency</p>
+              <p className="text-slate-400 text-xs flex items-center gap-1.5 mt-0.5">
+                <CurrencyFlag flag={currencyMeta.flag} code={baseCurrency} className="text-sm" />
+                <span>{baseCurrency} ({currencyMeta.symbol})</span>
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="w-5 h-5 text-slate-500" />
+        </button>
+
         {/* Support */}
         <Link
           href="/account/help"
@@ -437,7 +453,7 @@ export default function AccountPage() {
 
         {/* Sign Out */}
         <button
-          onClick={() => { resetColor(); signOut({ callbackUrl: "/auth/signin" }); }}
+          onClick={() => { clearUserClientCache(); resetColor(); signOut({ callbackUrl: "/auth/signin" }); }}
           className="w-full flex items-center justify-between p-4 hover:bg-red-500/5 transition-colors text-left cursor-pointer"
         >
           <div className="flex items-center gap-3.5">

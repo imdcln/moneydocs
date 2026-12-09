@@ -457,7 +457,7 @@ export default function EditWalletPage({
             </button>
 
             {isCurrencyDropdownOpen && (
-              <div className="absolute right-4 top-[calc(100%+6px)] z-[85] w-60 max-h-64 bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
+              <div className="absolute right-4 top-[calc(100%+6px)] z-[85] w-60 max-h-64 glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
                 {SUPPORTED_CURRENCIES.map((code) => {
                   const info = CURRENCY_INFO[code];
                   const isSelected = currency === code;

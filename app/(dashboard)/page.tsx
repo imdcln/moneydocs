@@ -46,8 +46,12 @@ export default async function AdminHomePage() {
   const userObjectId = new mongoose.Types.ObjectId(userId);
   const globalCurrency = user.baseCurrency || "IDR";
 
-  // Fire-and-forget: auto-renew repeating budgets in background (non-blocking)
-  processRepeatingBudgets(userObjectId).catch(() => {});
+  // Auto-renew repeating budgets before querying running budgets
+  try {
+    await processRepeatingBudgets(userObjectId);
+  } catch (err) {
+    console.error("processRepeatingBudgets error:", err);
+  }
 
   // Date ranges
   const now = new Date();

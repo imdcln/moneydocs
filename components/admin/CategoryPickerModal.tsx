@@ -31,6 +31,7 @@ export default function CategoryPickerModal({
     debt: true,
     loan: true,
     receivable: true,
+    claimable: true,
   });
 
   const relevantCategories = CATEGORIES_TREE.filter((c) => c.type === type);

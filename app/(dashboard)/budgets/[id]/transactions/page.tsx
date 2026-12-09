@@ -154,8 +154,8 @@ export default function BudgetTransactionsPage({
   }, []);
 
   useEffect(() => {
-    const fetchBudget = async () => {
-      setLoading(true);
+    const fetchBudget = async (silent = false) => {
+      if (!silent) setLoading(true);
       try {
         const decodedId = decodeURIComponent(id).trim();
         let res = await fetch(`/api/finance/budgets?budgetId=${encodeURIComponent(decodedId)}`);
@@ -196,6 +196,9 @@ export default function BudgetTransactionsPage({
       }
     };
     fetchBudget();
+    const onTxChanged = () => fetchBudget(true);
+    window.addEventListener("transaction-added", onTxChanged);
+    return () => window.removeEventListener("transaction-added", onTxChanged);
   }, [id, monthYear, paramWalletId]);
 
   const budgetCurrency =
@@ -301,7 +304,7 @@ export default function BudgetTransactionsPage({
               </button>
 
               {currencyDropdownOpen && (
-                <div className="absolute right-0 top-[calc(100%+6px)] z-[70] w-56 max-h-64 bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
+                <div className="absolute right-0 top-[calc(100%+6px)] z-[70] w-56 max-h-64 glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-y-auto animate-fade-in py-1 divide-y divide-white/6 text-left">
                   {SUPPORTED_CURRENCIES.map((code) => {
                     const info = CURRENCY_INFO[code];
                     const isSelected =

@@ -23,6 +23,7 @@ import { GoogleIcon } from "@/components/ui/AppIcons";
 import PageLoading from "@/components/ui/PageLoading";
 import { useTheme } from "@/context/ThemeContext";
 import { getClientDeviceId } from "@/lib/clientDevice";
+import { clearUserClientCache } from "@/lib/clientCache";
 import { useToast } from "@/components/ui/Toast";
 
 //  OTP Input 
@@ -322,6 +323,7 @@ function AuthForm() {
       toast("Account linked successfully!", "success");
 
       // Auto sign-in with credentials
+      clearUserClientCache();
       const signInRes = await signIn("credentials", {
         email: collisionState.email,
         password: collisionPassword,
@@ -367,6 +369,7 @@ function AuthForm() {
       // Do NOT remove this flag immediately after signIn() because signIn()
       // initiates the redirect asynchronously and resolving does NOT mean navigation is finished.
       try {
+        clearUserClientCache();
         sessionStorage.setItem("google_signin_pending", Date.now().toString());
       } catch {}
 
@@ -413,6 +416,7 @@ function AuthForm() {
         setSuccess("Account created successfully! Signing you in...");
 
         // 2. Automatically sign in with the new credentials
+        clearUserClientCache();
         const signInRes = await signIn("credentials", {
           email,
           password,
@@ -487,6 +491,7 @@ function AuthForm() {
         }
 
         // 2b. Unverified accounts  sign in directly (no OTP)
+        clearUserClientCache();
         const res = await signIn("credentials", {
           email,
           password,
@@ -546,6 +551,7 @@ function AuthForm() {
       }
 
       // 2. Establish NextAuth session
+      clearUserClientCache();
       setSuccess("Code verified! Signing you in");
       const res = await signIn("credentials", {
         email,

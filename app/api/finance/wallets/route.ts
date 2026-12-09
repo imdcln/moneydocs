@@ -222,7 +222,12 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const walletsRes = NextResponse.json({ wallets, currentUser: { id: userInfo.id, email: userInfo.email } });
+  const orderedWallets = wallets.map((w, index) => ({ ...w, order: index }));
+
+  const walletsRes = NextResponse.json({
+    wallets: orderedWallets,
+    currentUser: { id: userInfo.id, email: userInfo.email },
+  });
   // Wallet data is per-user; cache for 10 s, serve stale for 20 s while revalidating
   walletsRes.headers.set("Cache-Control", "private, max-age=10, stale-while-revalidate=20");
   return walletsRes;
