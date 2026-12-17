@@ -1,12 +1,14 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { useLanguage } from "@/context/LanguageContext";
 
 interface LoadingOverlayProps {
   onLoaded?: () => void;
 }
 
 export function LoadingOverlay({ onLoaded }: LoadingOverlayProps) {
+  const { tr } = useLanguage();
   const [progress, setProgress] = useState(0);
   const [hidden, setHidden] = useState(false);
 
@@ -36,7 +38,7 @@ export function LoadingOverlay({ onLoaded }: LoadingOverlayProps) {
     >
       <div className="text-center font-pixel-heading text-[var(--text-color)]">
         <div className="text-xl md:text-2xl mb-5 animate-pulse">
-          Loading Portfolio...
+          {tr("Loading Portfolio...", "Memuat Portofolio...")}
         </div>
         <div className="w-64 h-5 border-2 border-[var(--border-color)] p-0.5 mx-auto bg-black/40">
           <div

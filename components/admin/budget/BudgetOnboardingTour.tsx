@@ -30,6 +30,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
+import { useLanguage } from "@/context/LanguageContext";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -106,6 +107,41 @@ export const BUDGET_TOUR_STEPS: SpotlightStep[] = [
   },
 ];
 
+export const BUDGET_TOUR_STEPS_ID: SpotlightStep[] = [
+  {
+    targetId: "spotlight-budget-summary",
+    title: "Header & Ringkasan Anggaran",
+    description:
+      "Pantau batas total pengeluaran sekilas dengan speedometer dinamis. Awasi total alokasi, pengeluaran aktual, dan sisa hari di periode aktif.",
+    icon: "📊",
+    preferredPlacement: "bottom",
+  },
+  {
+    targetId: "spotlight-budget-tabs",
+    title: "Tab Periode",
+    description:
+      "Beralih dengan mudah antara Bulan Ini, Minggu Ini, Kuartal Ini, atau rentang Kustom untuk meninjau dan mengelola batas pengeluaran.",
+    icon: "🗓️",
+    preferredPlacement: "bottom",
+  },
+  {
+    targetId: "spotlight-create-budget-btn",
+    title: "Buat Anggaran",
+    description:
+      "Ketuk 'Buat Anggaran' kapan saja untuk membuat rencana pengeluaran baru. Pilih satu atau beberapa kategori, atur batasnya, dan aktifkan periode berulang.",
+    icon: "✨",
+    preferredPlacement: "top",
+  },
+  {
+    targetId: "spotlight-budget-edit-controls",
+    title: "Kontrol Edit Anggaran",
+    description:
+      "Ketuk kartu anggaran mana saja untuk melihat detail pengeluaran dan mengubah batas. Gunakan menu opsi header (⋯) untuk mengurutkan atau melihat periode selesai.",
+    icon: "⚙️",
+    preferredPlacement: "bottom",
+  },
+];
+
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const TOOLTIP_MAX_WIDTH = 384; // max-w-sm
@@ -118,10 +154,12 @@ export default function BudgetOnboardingTour({
   isOpen,
   onClose,
   onComplete,
-  steps = BUDGET_TOUR_STEPS,
+  steps,
   padding = 10,
 }: BudgetOnboardingTourProps) {
   const { currentColor } = useTheme();
+  const { language, tr } = useLanguage();
+  const resolvedSteps = steps ?? (language === "id" ? BUDGET_TOUR_STEPS_ID : BUDGET_TOUR_STEPS);
   const [currentStep, setCurrentStep] = useState(0);
   const [rect, setRect] = useState<SpotlightRect | null>(null);
   const [tooltipPos, setTooltipPos] = useState<TooltipPos>({
@@ -134,8 +172,8 @@ export default function BudgetOnboardingTour({
 
   const tooltipRef = useRef<HTMLDivElement>(null);
 
-  const step = steps[currentStep];
-  const isLast = currentStep === steps.length - 1;
+  const step = resolvedSteps[currentStep];
+  const isLast = currentStep === resolvedSteps.length - 1;
   const isFirst = currentStep === 0;
 
   // Reset step whenever tour opens
@@ -481,7 +519,7 @@ export default function BudgetOnboardingTour({
                 className="flex-shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold tracking-wide uppercase border"
               >
                 <SparkleIcon color={currentColor.primaryLight} />
-                Step {currentStep + 1}/{steps.length}
+                {tr("Step", "Langkah")} {currentStep + 1}/{resolvedSteps.length}
               </span>
 
               {/* Step title */}
@@ -495,7 +533,7 @@ export default function BudgetOnboardingTour({
             <button
               type="button"
               onClick={handleClose}
-              aria-label="Close tour"
+              aria-label={tr("Close tour", "Tutup tur")}
               className="flex-shrink-0 text-slate-500 hover:text-slate-200 p-1 rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -513,7 +551,7 @@ export default function BudgetOnboardingTour({
           <div className="flex items-center justify-between gap-2 px-3.5 sm:px-4 pb-3.5 sm:pb-4 pt-1">
             {/* Segmented progress track */}
             <div className="flex items-center gap-1">
-              {steps.map((_, i) => (
+              {resolvedSteps.map((_, i) => (
                 <div
                   key={i}
                   className="h-1 rounded-full transition-all duration-300"
@@ -539,7 +577,7 @@ export default function BudgetOnboardingTour({
                   className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-medium text-slate-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] transition-all cursor-pointer"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
-                  Back
+                  {tr("Back", "Kembali")}
                 </button>
               )}
 
@@ -556,12 +594,12 @@ export default function BudgetOnboardingTour({
               >
                 {isLast ? (
                   <>
-                    <span>Get Started</span>
+                    <span>{tr("Get Started", "Mulai")}</span>
                     <CheckCircle2 className="w-3.5 h-3.5" />
                   </>
                 ) : (
                   <>
-                    <span>Next</span>
+                    <span>{tr("Next", "Lanjut")}</span>
                     <ChevronRight className="w-3.5 h-3.5" />
                   </>
                 )}

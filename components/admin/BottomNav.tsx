@@ -7,6 +7,7 @@ import { motion, useMotionValue, useTransform, animate, MotionValue } from "fram
 import { useAdminModal } from "@/hooks/useAdminModal";
 import { useWalletContext } from "@/hooks/useWalletContext";
 import { useToast } from "@/components/ui/Toast";
+import { useLanguage } from "@/context/LanguageContext";
 
 const NAV_TABS = [
   { key: "home",         href: "/",            label: "Home"         },
@@ -127,6 +128,7 @@ export default function BottomNav() {
   const { openModal }              = useAdminModal();
   const { activeWalletPermissions } = useWalletContext();
   const { toast }                  = useToast();
+  const { t }                      = useLanguage();
 
   const isHome         = pathname === "/";
   const isTransactions = pathname === "/transactions";
@@ -450,7 +452,7 @@ export default function BottomNav() {
         >
           <div className={tabInner(emphasizedIdx === 0)}>
             <Home className="w-5 h-5" strokeWidth={isHome ? 2.5 : 2} />
-            <span className={labelCls(emphasizedIdx === 0)}>Home</span>
+            <span className={labelCls(emphasizedIdx === 0)}>{t.nav.home}</span>
           </div>
         </a>
 
@@ -464,7 +466,7 @@ export default function BottomNav() {
         >
           <div className={tabInner(emphasizedIdx === 1)}>
             <Wallet className="w-5 h-5" strokeWidth={isTransactions ? 2.5 : 2} />
-            <span className={labelCls(emphasizedIdx === 1)}>Transactions</span>
+            <span className={labelCls(emphasizedIdx === 1)}>{t.nav.transactions}</span>
           </div>
         </a>
 
@@ -512,7 +514,7 @@ export default function BottomNav() {
         >
           <div className={tabInner(emphasizedIdx === 2)}>
             <Layers className="w-5 h-5" strokeWidth={isBudgets ? 2.5 : 2} />
-            <span className={labelCls(emphasizedIdx === 2)}>Budgets</span>
+            <span className={labelCls(emphasizedIdx === 2)}>{t.nav.budgets}</span>
           </div>
         </a>
 
@@ -526,7 +528,7 @@ export default function BottomNav() {
         >
           <div className={tabInner(emphasizedIdx === 3)}>
             <User className="w-5 h-5" strokeWidth={isAccount ? 2.5 : 2} />
-            <span className={labelCls(emphasizedIdx === 3)}>Account</span>
+            <span className={labelCls(emphasizedIdx === 3)}>{t.nav.account}</span>
           </div>
         </a>
       </div>

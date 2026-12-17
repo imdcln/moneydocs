@@ -10,6 +10,7 @@ import {
   getCurrencyDisplayCode,
 } from "@/lib/currency";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
+import { useLanguage } from "@/context/LanguageContext";
 
 interface CurrencyPickerModalProps {
   isOpen: boolean;
@@ -27,9 +28,10 @@ export default function CurrencyPickerModal({
   selectedCurrency,
   walletCurrency,
   onSelect,
-  title = "Transaction Currency",
+  title,
   description,
 }: CurrencyPickerModalProps) {
+  const { tr } = useLanguage();
   const [search, setSearch] = useState("");
 
   useEffect(() => {
@@ -80,13 +82,16 @@ export default function CurrencyPickerModal({
                   <ArrowLeftRight className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-white font-bold text-base">{title}</h3>
+                  <h3 className="text-white font-bold text-base">{title ?? tr("Transaction Currency", "Mata Uang Transaksi")}</h3>
                   <p className="text-slate-400 text-xs">
                     {description
                       ? description
                       : walletCurrency
-                      ? `Wallet is in ${getCurrencyDisplayCode(walletCurrency)} — pick transaction currency`
-                      : "Select the currency for this transaction"}
+                      ? tr(
+                          `Wallet is in ${getCurrencyDisplayCode(walletCurrency)} — pick transaction currency`,
+                          `Dompet menggunakan ${getCurrencyDisplayCode(walletCurrency)} — pilih mata uang transaksi`
+                        )
+                      : tr("Select the currency for this transaction", "Pilih mata uang untuk transaksi ini")}
                   </p>
                 </div>
               </div>
@@ -102,7 +107,7 @@ export default function CurrencyPickerModal({
             <div className="px-6 pb-3">
               <input
                 type="text"
-                placeholder="Search (e.g. NTD, IDR, Euro)…"
+                placeholder={tr("Search (e.g. NTD, IDR, Euro)…", "Cari (mis. NTD, IDR, Euro)…")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full bg-[#1e2025] border border-white/8 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-[var(--color-primary)]"
@@ -114,7 +119,7 @@ export default function CurrencyPickerModal({
             <div className="flex-1 overflow-y-auto px-6 pb-8 space-y-2">
               {walletCurrency && walletCurrency !== selectedCurrency && (
                 <p className="text-xs text-slate-500 uppercase tracking-wider pb-1">
-                  Wallet currency
+                  {tr("Wallet currency", "Mata uang dompet")}
                 </p>
               )}
               {filtered.map((code) => {
@@ -149,7 +154,7 @@ export default function CurrencyPickerModal({
                           </span>
                           {isWallet && !isSelected && (
                             <span className="text-[10px] bg-sky-500/15 text-sky-400 px-1.5 py-0.5 rounded-full font-bold">
-                              Wallet
+                              {tr("Wallet", "Dompet")}
                             </span>
                           )}
                         </div>

@@ -26,8 +26,11 @@ import WalletSwitcher from "@/components/admin/WalletSwitcher";
 import { useWalletContext } from "@/hooks/useWalletContext";
 import PageLoading from "@/components/ui/PageLoading";
 import { getCache, setCache, CACHE_KEYS, CACHE_TTL } from "@/lib/clientCache";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateCategoryName } from "@/lib/i18n";
 import BudgetOnboardingTour from "@/components/admin/budget/BudgetOnboardingTour";
 import ConfettiEffect from "@/components/transactions/ConfettiEffect";
+import DocSavingsFloat from "@/components/admin/savings/DocSavingsFloat";
 
 interface BudgetDetailData {
   _id: string;
@@ -69,6 +72,7 @@ function SpeedometerGauge({
   isOver?: boolean;
   overspentAmount?: number;
 }) {
+  const { tr } = useLanguage();
   const cx = 140;
   const cy = 135;
   const R = 110;
@@ -149,7 +153,7 @@ function SpeedometerGauge({
           fontWeight="500"
           fontFamily="inherit"
         >
-          Amount you can spend
+          {tr("Amount you can spend", "Sisa yang bisa dibelanjakan")}
         </text>
 
         {/* Primary value: 1,775 or 46,531 */}
@@ -178,7 +182,7 @@ function SpeedometerGauge({
             fontFamily="inherit"
             letterSpacing="0.02em"
           >
-            {`Overspent ${overspentAmount >= 1_000_000 ? `${(overspentAmount / 1_000_000).toFixed(1)}M` : overspentAmount >= 1_000 ? `${(overspentAmount / 1_000).toFixed(overspentAmount % 1_000 === 0 ? 0 : 1)}K` : Math.round(overspentAmount).toLocaleString()}`}
+            {`${tr("Overspent", "Melebihi")} ${overspentAmount >= 1_000_000 ? `${(overspentAmount / 1_000_000).toFixed(1)}M` : overspentAmount >= 1_000 ? `${(overspentAmount / 1_000).toFixed(overspentAmount % 1_000 === 0 ? 0 : 1)}K` : Math.round(overspentAmount).toLocaleString()}`}
           </text>
         )}
       </svg>
@@ -227,6 +231,7 @@ function DraggableBudgetCard({
   monthYear: string;
   selectedWalletId?: string;
 }) {
+  const { language, tr } = useLanguage();
   const controls = useDragControls();
   const isOver = budget.spent > budget.amountLimit;
   const now = new Date();
@@ -272,7 +277,7 @@ function DraggableBudgetCard({
           />
           <div className="min-w-0 flex items-center gap-1.5 flex-1">
             <h3 className="text-white font-bold text-base truncate">
-              {getBudgetDisplayName(budget)}
+              {translateCategoryName(getBudgetDisplayName(budget), language)}
             </h3>
             {budget.repeat && (
               <Repeat
@@ -289,14 +294,14 @@ function DraggableBudgetCard({
           </span>
           {isOver ? (
             <span className="text-red-400 text-xs font-semibold">
-              Overspent{" "}
+              {tr("Overspent", "Melebihi")}{" "}
               {Number(budget.spent - budget.amountLimit).toLocaleString(undefined, {
                 maximumFractionDigits: 0,
               })}
             </span>
           ) : (
             <span className="text-slate-400 text-xs">
-              {Number(budget.remaining).toLocaleString(undefined, { maximumFractionDigits: 0 })} left
+              {Number(budget.remaining).toLocaleString(undefined, { maximumFractionDigits: 0 })} {tr("left", "tersisa")}
             </span>
           )}
         </div>
@@ -320,7 +325,7 @@ function DraggableBudgetCard({
           >
             <div className="w-0.5 h-1.5 bg-white/40 mb-0.5" />
             <span className="px-2 py-0.5 rounded-md bg-[#252830] text-slate-300 text-[9px] font-medium">
-              Today
+              {tr("Today", "Hari ini")}
             </span>
           </div>
         )}
@@ -359,12 +364,12 @@ function DraggableBudgetCard({
   );
 }
 
-const PERIOD_CONFIG: Record<BudgetPeriodType, { label: string; endLabel: string }> = {
-  MONTH: { label: "This Month", endLabel: "End of month" },
-  WEEK: { label: "This Week", endLabel: "End of week" },
-  QUARTER: { label: "This Quarter", endLabel: "End of quarter" },
-  YEAR: { label: "This Year", endLabel: "End of year" },
-  CUSTOM: { label: "Custom", endLabel: "End of period" },
+const PERIOD_CONFIG: Record<BudgetPeriodType, { label: string; labelId: string; endLabel: string; endLabelId: string }> = {
+  MONTH: { label: "This Month", labelId: "Bulan Ini", endLabel: "End of month", endLabelId: "Akhir bulan" },
+  WEEK: { label: "This Week", labelId: "Minggu Ini", endLabel: "End of week", endLabelId: "Akhir minggu" },
+  QUARTER: { label: "This Quarter", labelId: "Kuartal Ini", endLabel: "End of quarter", endLabelId: "Akhir kuartal" },
+  YEAR: { label: "This Year", labelId: "Tahun Ini", endLabel: "End of year", endLabelId: "Akhir tahun" },
+  CUSTOM: { label: "Custom", labelId: "Kustom", endLabel: "End of period", endLabelId: "Akhir periode" },
 };
 const ORDERED_PERIODS: BudgetPeriodType[] = ["MONTH", "WEEK", "QUARTER", "YEAR", "CUSTOM"];
 
@@ -425,6 +430,7 @@ export default function BudgetsPage() {
   const [isBarFloating, setIsBarFloating] = useState(false);
   const reorderBarSentinelRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
+  const { language, tr } = useLanguage();
 
   // Onboarding Tour state
   const [tourOpen, setTourOpen] = useState(false);
@@ -734,7 +740,7 @@ export default function BudgetsPage() {
       {/* Ã¢â€â‚¬Ã¢â€â‚¬ Header Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ */}
       <div className="flex items-center justify-between px-5 pt-4 pb-2">
         <h1 className="text-white font-extrabold text-2xl tracking-tight">
-          {pageMode === "finished" ? "Finished Budgets" : "Running Budgets"}
+          {pageMode === "finished" ? tr("Finished Budgets", "Anggaran Selesai") : tr("Running Budgets", "Anggaran Berjalan")}
         </h1>
         <div className="flex items-center gap-2">
           <WalletSwitcher iconOnly />
@@ -760,14 +766,14 @@ export default function BudgetsPage() {
                       className="w-full flex items-center gap-3 px-4 py-3.5 text-sm text-slate-200 hover:bg-white/5 transition-colors border-b border-white/6"
                     >
                       <CheckCircle2 className="w-4 h-4 text-slate-400 flex-shrink-0" />
-                      <span className="font-medium">Finished Budgets</span>
+                      <span className="font-medium">{tr("Finished Budgets", "Anggaran Selesai")}</span>
                     </button>
                     <button
                       onClick={handleStartReorder}
                       className="w-full flex items-center gap-3 px-4 py-3.5 text-sm text-slate-200 hover:bg-white/5 transition-colors"
                     >
                       <ArrowUpDown className="w-4 h-4 text-slate-400 flex-shrink-0" />
-                      <span className="font-medium">Order Budget</span>
+                      <span className="font-medium">{tr("Order Budget", "Urutkan Anggaran")}</span>
                     </button>
                   </>
                 ) : (
@@ -779,7 +785,7 @@ export default function BudgetsPage() {
                     className="w-full flex items-center gap-3 px-4 py-3.5 text-sm text-slate-200 hover:bg-white/5 transition-colors"
                   >
                     <PlayCircle className="w-4 h-4 text-slate-400 flex-shrink-0" />
-                    <span className="font-medium">Running Budgets</span>
+                    <span className="font-medium">{tr("Running Budgets", "Anggaran Berjalan")}</span>
                   </button>
                 )}
               </div>
@@ -823,7 +829,15 @@ export default function BudgetsPage() {
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                {PERIOD_CONFIG[period]?.label || period}
+                {period === "WEEK"
+                  ? tr("This week", "Minggu ini")
+                  : period === "MONTH"
+                  ? tr("This month", "Bulan ini")
+                  : period === "QUARTER"
+                  ? tr("This quarter", "Kuartal ini")
+                  : period === "YEAR"
+                  ? tr("This year", "Tahun ini")
+                  : tr("Custom", "Kustom")}
                 {isActive && (
                   <motion.div
                     layoutId="activeBudgetTab"
@@ -846,8 +860,8 @@ export default function BudgetsPage() {
                 <GripVertical className="w-4 h-4 text-[var(--color-primary-light)]" />
               </div>
               <div className="min-w-0">
-                <p className="text-white text-xs font-bold leading-tight">Order Budgets</p>
-                <p className="text-slate-400 text-[11px] leading-tight truncate">Drag handles to sort</p>
+                <p className="text-white text-xs font-bold leading-tight">{tr("Order Budgets", "Urutkan Anggaran")}</p>
+                <p className="text-slate-400 text-[11px] leading-tight truncate">{tr("Drag handles to sort", "Seret pegangan untuk mengurutkan")}</p>
               </div>
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
@@ -857,7 +871,7 @@ export default function BudgetsPage() {
                 onClick={handleCancelReorder}
                 className="px-3.5 py-1.5 rounded-full border border-white/10 hover:bg-white/5 text-slate-300 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
               >
-                Cancel
+                {tr("Cancel", "Batal")}
               </button>
               <button
                 type="button"
@@ -869,10 +883,10 @@ export default function BudgetsPage() {
                 {isSavingOrder ? (
                   <>
                     <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Saving...
+                    {tr("Saving...", "Menyimpan...")}
                   </>
                 ) : (
-                  "Save"
+                  tr("Save", "Simpan")
                 )}
               </button>
             </div>
@@ -899,8 +913,8 @@ export default function BudgetsPage() {
                   <GripVertical className="w-4 h-4 text-[var(--color-primary-light)]" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-white text-xs font-bold leading-tight">Order Budgets</p>
-                  <p className="text-slate-400 text-[11px] leading-tight truncate">Drag handles to sort</p>
+                  <p className="text-white text-xs font-bold leading-tight">{tr("Order Budgets", "Urutkan Anggaran")}</p>
+                  <p className="text-slate-400 text-[11px] leading-tight truncate">{tr("Drag handles to sort", "Seret pegangan untuk mengurutkan")}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">
@@ -910,7 +924,7 @@ export default function BudgetsPage() {
                   onClick={handleCancelReorder}
                   className="px-3.5 py-1.5 rounded-full border border-white/10 hover:bg-white/5 text-slate-300 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  Cancel
+                  {tr("Cancel", "Batal")}
                 </button>
                 <button
                   type="button"
@@ -922,10 +936,10 @@ export default function BudgetsPage() {
                   {isSavingOrder ? (
                     <>
                       <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      Saving...
+                      {tr("Saving...", "Menyimpan...")}
                     </>
                   ) : (
-                    "Save"
+                    tr("Save", "Simpan")
                   )}
                 </button>
               </div>
@@ -947,10 +961,10 @@ export default function BudgetsPage() {
           <div className="flex flex-col items-center justify-center text-center pt-16 pb-12 px-6 space-y-4">
             <CheckCircle2 className="w-16 h-16 text-slate-600" />
             <h2 className="text-white text-xl font-extrabold tracking-tight mt-2">
-              No finished budgets
+              {tr("No finished budgets", "Belum ada anggaran selesai")}
             </h2>
             <p className="text-slate-400 text-sm max-w-xs leading-relaxed">
-              Budgets that have passed their end date will appear here
+              {tr("Budgets that have passed their end date will appear here", "Anggaran yang telah melewati tanggal berakhirnya akan muncul di sini")}
             </p>
           </div>
         ) : (
@@ -982,7 +996,7 @@ export default function BudgetsPage() {
                             />
                             <div className="min-w-0 flex items-center gap-1.5 flex-1">
                               <h3 className="text-white font-bold text-base truncate">
-                                {getBudgetDisplayName(b)}
+                                {translateCategoryName(getBudgetDisplayName(b), language)}
                               </h3>
                             </div>
                           </div>
@@ -993,14 +1007,14 @@ export default function BudgetsPage() {
                             </span>
                             {isOver ? (
                               <span className="text-red-400 text-xs font-semibold">
-                                Overspent{" "}
+                                {tr("Overspent", "Melebihi")}{" "}
                                 {Number(b.spent - b.amountLimit).toLocaleString(undefined, {
                                   maximumFractionDigits: 0,
                                 })}
                               </span>
                             ) : (
                               <span className="text-slate-400 text-xs">
-                                Left {Number(b.remaining).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                                {tr("Left", "Tersisa")} {Number(b.remaining).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                               </span>
                             )}
                           </div>
@@ -1040,7 +1054,7 @@ export default function BudgetsPage() {
               <div className="flex items-center justify-between px-4 pt-3.5 pb-1">
                 <div className="flex items-center gap-3">
                   <AllCategoriesGlobeGraphic size={34} />
-                  <span className="text-white font-semibold text-sm">All Categories</span>
+                  <span className="text-white font-semibold text-sm">{tr("All Categories", "Semua Kategori")}</span>
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-500" />
               </div>
@@ -1049,15 +1063,15 @@ export default function BudgetsPage() {
                 <div className="flex items-center divide-x divide-white/10 pt-1">
                   <div className="flex-1 text-center px-1">
                     <p className="text-white font-bold text-sm tracking-tight">100K</p>
-                    <p className="text-slate-400 text-[11px] mt-0.5">Total budgets</p>
+                    <p className="text-slate-400 text-[11px] mt-0.5">{tr("Total budgets", "Total anggaran")}</p>
                   </div>
                   <div className="flex-1 text-center px-1">
                     <p className="text-white font-bold text-sm tracking-tight">42K</p>
-                    <p className="text-slate-400 text-[11px] mt-0.5">Total spent</p>
+                    <p className="text-slate-400 text-[11px] mt-0.5">{tr("Total spent", "Total terpakai")}</p>
                   </div>
                   <div className="flex-1 text-center px-1">
-                    <p className="text-white font-bold text-sm tracking-tight">12 days</p>
-                    <p className="text-slate-400 text-[11px] mt-0.5">End of month</p>
+                    <p className="text-white font-bold text-sm tracking-tight">12 {tr("days", "hari")}</p>
+                    <p className="text-slate-400 text-[11px] mt-0.5">{tr("End of month", "Akhir bulan")}</p>
                   </div>
                 </div>
                 <button
@@ -1069,7 +1083,7 @@ export default function BudgetsPage() {
                     boxShadow: "0 10px 25px -4px var(--color-primary-glow)",
                   }}
                 >
-                  Create Budget
+                  {tr("Create Budget", "Buat Anggaran")}
                 </button>
               </div>
             </div>
@@ -1081,9 +1095,9 @@ export default function BudgetsPage() {
               aria-hidden="true"
             >
               {([
-                { label: "Food & Dining", cat: "FOOD_BEVERAGE", pct: 65, limit: "1,500,000", leftAmt: "525,000" },
-                { label: "Transport", cat: "TRANSPORTATION", pct: 30, limit: "800,000", leftAmt: "560,000" },
-                { label: "Entertainment", cat: "ENTERTAINMENT", pct: 85, limit: "500,000", leftAmt: "75,000" },
+                { label: tr("Food & Dining", "Makanan & Minuman"), cat: "FOOD_BEVERAGE", pct: 65, limit: "1,500,000", leftAmt: "525,000" },
+                { label: tr("Transport", "Transportasi"), cat: "TRANSPORTATION", pct: 30, limit: "800,000", leftAmt: "560,000" },
+                { label: tr("Entertainment", "Hiburan"), cat: "ENTERTAINMENT", pct: 85, limit: "500,000", leftAmt: "75,000" },
               ] as { label: string; cat: string; pct: number; limit: string; leftAmt: string }[]).map((item) => (
                 <div
                   key={item.label}
@@ -1096,7 +1110,7 @@ export default function BudgetsPage() {
                     </div>
                     <div className="flex flex-col items-end flex-shrink-0 ml-2">
                       <span className="text-white font-bold text-base">{item.limit}</span>
-                      <span className="text-slate-400 text-xs">{item.leftAmt} left</span>
+                      <span className="text-slate-400 text-xs">{item.leftAmt} {tr("left", "tersisa")}</span>
                     </div>
                   </div>
                   <div className="relative mt-2.5 pb-5">
@@ -1111,7 +1125,7 @@ export default function BudgetsPage() {
                       style={{ left: "60%" }}
                     >
                       <div className="w-0.5 h-1.5 bg-white/40 mb-0.5" />
-                      <span className="px-2 py-0.5 rounded-md bg-[#252830] text-slate-300 text-[9px] font-medium">Today</span>
+                      <span className="px-2 py-0.5 rounded-md bg-[#252830] text-slate-300 text-[9px] font-medium">{tr("Today", "Hari ini")}</span>
                     </div>
                   </div>
                 </div>
@@ -1122,10 +1136,26 @@ export default function BudgetsPage() {
         <div id="spotlight-budget-summary" className="flex flex-col items-center justify-center text-center pt-16 pb-12 px-6 space-y-4">
           <EmptyBudgetIllustration />
           <h2 className="text-white text-xl font-extrabold tracking-tight mt-2">
-            You have no {PERIOD_CONFIG[activePeriodTab]?.label.toLowerCase() || ""} budget for {walletLabel}
+            {tr(
+              `You have no ${PERIOD_CONFIG[activePeriodTab]?.label.toLowerCase() || ""} budget for ${walletLabel}`,
+              `Anda belum memiliki anggaran ${
+                activePeriodTab === "WEEK"
+                  ? "minggu ini"
+                  : activePeriodTab === "MONTH"
+                  ? "bulan ini"
+                  : activePeriodTab === "QUARTER"
+                  ? "kuartal ini"
+                  : activePeriodTab === "YEAR"
+                  ? "tahun ini"
+                  : "kustom"
+              } untuk ${walletLabel}`
+            )}
           </h2>
           <p className="text-slate-400 text-sm max-w-xs leading-relaxed">
-            Start saving money by creating budgets and we will help you stick with it
+            {tr(
+              "Start saving money by creating budgets and we will help you stick with it",
+              "Mulai berhemat dengan membuat anggaran dan kami akan membantu Anda tetap sesuai rencana"
+            )}
           </p>
           <div className="pt-2 w-full max-w-xs">
             <button
@@ -1137,7 +1167,7 @@ export default function BudgetsPage() {
                 boxShadow: "0 10px 25px -4px var(--color-primary-glow)",
               }}
             >
-              Create a budget
+              {tr("Create a budget", "Buat anggaran")}
             </button>
           </div>
         </div>
@@ -1158,7 +1188,7 @@ export default function BudgetsPage() {
               <div className="flex items-center justify-between px-4 pt-3.5 pb-1">
                 <div className="flex items-center gap-3">
                   <AllCategoriesGlobeGraphic size={34} />
-                  <span className="text-white font-semibold text-sm">All Categories</span>
+                  <span className="text-white font-semibold text-sm">{tr("All Categories", "Semua Kategori")}</span>
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-500" />
               </div>
@@ -1172,15 +1202,19 @@ export default function BudgetsPage() {
                 <div className="flex items-center divide-x divide-white/10 pt-1">
                   <div className="flex-1 text-center px-1">
                     <p className="text-white font-bold text-sm tracking-tight">{formatK(totalBudgetLimit)}</p>
-                    <p className="text-slate-400 text-[11px] mt-0.5">Total budgets</p>
+                    <p className="text-slate-400 text-[11px] mt-0.5">{tr("Total budgets", "Total anggaran")}</p>
                   </div>
                   <div className="flex-1 text-center px-1">
                     <p className="text-white font-bold text-sm tracking-tight">{formatK(totalSpent)}</p>
-                    <p className="text-slate-400 text-[11px] mt-0.5">Total spent</p>
+                    <p className="text-slate-400 text-[11px] mt-0.5">{tr("Total spent", "Total terpakai")}</p>
                   </div>
                   <div className="flex-1 text-center px-1">
-                    <p className="text-white font-bold text-sm tracking-tight">{daysLeftInPeriod} days</p>
-                    <p className="text-slate-400 text-[11px] mt-0.5">{PERIOD_CONFIG[activePeriodTab]?.endLabel || "End of period"}</p>
+                    <p className="text-white font-bold text-sm tracking-tight">{daysLeftInPeriod} {tr("days", "hari")}</p>
+                    <p className="text-slate-400 text-[11px] mt-0.5">
+                      {(language === "id"
+                        ? PERIOD_CONFIG[activePeriodTab]?.endLabelId
+                        : PERIOD_CONFIG[activePeriodTab]?.endLabel) || tr("End of period", "Akhir periode")}
+                    </p>
                   </div>
                 </div>
 
@@ -1189,7 +1223,11 @@ export default function BudgetsPage() {
                   <div className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-amber-300 text-xs">
                     <AlertTriangle className="w-4 h-4 flex-shrink-0 text-amber-400 mt-0.5" />
                     <p className="leading-snug">
-                      <span className="font-semibold text-amber-200">Warning:</span> Total child budgets ({formatK(childBudgetsTotal)}) exceed the All Categories budget limit ({formatK(allCatBudget.amountLimit)}) by {formatK(childBudgetsExceededAmount)}.
+                      <span className="font-semibold text-amber-200">{tr("Warning:", "Peringatan:")}</span>{" "}
+                      {tr(
+                        `Total child budgets (${formatK(childBudgetsTotal)}) exceed the All Categories budget limit (${formatK(allCatBudget.amountLimit)}) by ${formatK(childBudgetsExceededAmount)}.`,
+                        `Total anggaran kategori (${formatK(childBudgetsTotal)}) melebihi batas anggaran Semua Kategori (${formatK(allCatBudget.amountLimit)}) sebesar ${formatK(childBudgetsExceededAmount)}.`
+                      )}
                     </p>
                   </div>
                 )}
@@ -1209,7 +1247,7 @@ export default function BudgetsPage() {
                     boxShadow: "0 10px 25px -4px var(--color-primary-glow)",
                   }}
                 >
-                  Create Budget
+                  {tr("Create Budget", "Buat Anggaran")}
                 </button>
               </div>
             </Link>
@@ -1223,7 +1261,7 @@ export default function BudgetsPage() {
               <div className="flex items-center justify-between px-4 pt-3.5 pb-1">
                 <div className="flex items-center gap-3">
                   <AllCategoriesGlobeGraphic size={34} />
-                  <span className="text-white font-semibold text-sm">All Categories</span>
+                  <span className="text-white font-semibold text-sm">{tr("All Categories", "Semua Kategori")}</span>
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-500" />
               </div>
@@ -1237,15 +1275,19 @@ export default function BudgetsPage() {
                 <div className="flex items-center divide-x divide-white/10 pt-1">
                   <div className="flex-1 text-center px-1">
                     <p className="text-white font-bold text-sm tracking-tight">{formatK(totalBudgetLimit)}</p>
-                    <p className="text-slate-400 text-[11px] mt-0.5">Total budgets</p>
+                    <p className="text-slate-400 text-[11px] mt-0.5">{tr("Total budgets", "Total anggaran")}</p>
                   </div>
                   <div className="flex-1 text-center px-1">
                     <p className="text-white font-bold text-sm tracking-tight">{formatK(totalSpent)}</p>
-                    <p className="text-slate-400 text-[11px] mt-0.5">Total spent</p>
+                    <p className="text-slate-400 text-[11px] mt-0.5">{tr("Total spent", "Total terpakai")}</p>
                   </div>
                   <div className="flex-1 text-center px-1">
-                    <p className="text-white font-bold text-sm tracking-tight">{daysLeft} days</p>
-                    <p className="text-slate-400 text-[11px] mt-0.5">End of month</p>
+                    <p className="text-white font-bold text-sm tracking-tight">{daysLeft} {tr("days", "hari")}</p>
+                    <p className="text-slate-400 text-[11px] mt-0.5">
+                      {(language === "id"
+                        ? PERIOD_CONFIG[activePeriodTab]?.endLabelId
+                        : PERIOD_CONFIG[activePeriodTab]?.endLabel) || tr("End of month", "Akhir bulan")}
+                    </p>
                   </div>
                 </div>
 
@@ -1263,7 +1305,7 @@ export default function BudgetsPage() {
                     boxShadow: "0 10px 25px -4px var(--color-primary-glow)",
                   }}
                 >
-                  Create Budget
+                  {tr("Create Budget", "Buat Anggaran")}
                 </button>
               </div>
             </div>
@@ -1385,6 +1427,9 @@ export default function BudgetsPage() {
         onClose={() => setTourOpen(false)}
         onComplete={handleCompleteTour}
       />
+
+      {/* Playful Doc (Savings Guide) floating shortcut to Savings Plan */}
+      <DocSavingsFloat hidden={tourOpen || showAddModal} />
     </div>
   );
 }

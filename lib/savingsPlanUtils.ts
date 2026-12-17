@@ -9,6 +9,8 @@ import {
 } from "@/lib/budgetUtils";
 import { CURRENCY_INFO, getCurrencyDisplayCode, type SupportedCurrency } from "@/lib/currency";
 
+export type SavingsTriggerMode = "INCOME_EXPENSE" | "MINIMUM_BALANCE";
+
 export interface SavingsAllocationInput {
   _id?: string;
   clientId?: string;
@@ -18,17 +20,22 @@ export interface SavingsAllocationInput {
   percentage: number;
   order?: number;
   transferredAmount?: number;
+  spentAmount?: number;
   lastTransferredAt?: string | Date;
   lastTransferredWalletId?: string;
 }
 
 export interface ComputedSavingsAllocation extends SavingsAllocationInput {
   id: string;
+  effectiveTargetAmount: number;
   allocatedAmount: number;
   remainingToTarget: number;
   percentComplete: number;
   isTargetReached: boolean;
   transferredAmount: number;
+  spentAmount: number;
+  remainingSpendable: number;
+  isFullySpent: boolean;
   remainingTransferable: number;
   isFullyTransferred: boolean;
   overflowReceived: number;
@@ -46,9 +53,19 @@ export interface RankGroupSummary {
 export type SurplusStatus = "NO_SURPLUS" | "BELOW_THRESHOLD" | "TRIGGERED";
 
 export interface SavingsSurplusEvaluation {
+  triggerMode: SavingsTriggerMode;
   cumulativeIncome: number;
   cumulativeExpenses: number;
   netSurplus: number;
+  totalScopedBalance: number;
+  lockedSavings: number;
+  claimedSavingsTotal: number;
+  expectedExistingMoney: number;
+  isBelowExpectedMoney: boolean;
+  expectedMoneyShortfall: number;
+  floatingSpendableCash: number;
+  minimumBalanceThreshold: number;
+  effectiveBalanceGate: number;
   peakNetSurplus: number;
   hasSurplusDecreased: boolean;
   surplusDropAmount: number;
@@ -56,13 +73,13 @@ export interface SavingsSurplusEvaluation {
   targetAmount: number;
   status: SurplusStatus;
   isTriggered: boolean;
-  /** Amount counted toward Savings Plan (0 until netSurplus >= triggerThreshold) */
+  /** Unclaimed virtual savings counted toward Savings Plan allocations */
   availableSavings: number;
-  /** Progress capped at targetAmount for the hero progress bar */
+  /** Progress capped at targetAmount for the hero progress bar (available + claimed) */
   planSavedAmount: number;
   planPercentComplete: number;
   isPlanTargetReached: boolean;
-  /** Additional net surplus needed to reach triggerThreshold (0 once triggered) */
+  /** Additional balance needed to clear the minimum balance gate (0 once cleared) */
   amountToTrigger: number;
   statusMessage: string;
 }
@@ -178,16 +195,23 @@ export function resolveSavingsPeriodRange(
 }
 
 /**
- * Evaluates cumulative income vs. expenses and applies the Surplus Trigger Threshold gate.
+ * Evaluates total scoped wallet balance against the minimum balance gate and claimed
+ * allocations. Always uses MINIMUM_BALANCE mode for clear, user-friendly tracking.
  */
 export function evaluateSavingsSurplus(params: {
+  triggerMode?: SavingsTriggerMode;
   cumulativeIncome: number;
   cumulativeExpenses: number;
+  totalScopedBalance?: number;
+  lockedSavings?: number;
+  claimedSavingsTotal?: number;
+  minimumBalanceThreshold?: number;
   targetAmount: number;
-  surplusTriggerThreshold: number;
+  surplusTriggerThreshold?: number;
   currency?: string;
   peakNetSurplus?: number;
 }): SavingsSurplusEvaluation {
+  const triggerMode: SavingsTriggerMode = "MINIMUM_BALANCE";
   const currencyCode = params.currency || "TWD";
   const displayCode = getCurrencyDisplayCode(currencyCode);
   const decimals = getCurrencyDecimals(currencyCode);
@@ -198,26 +222,41 @@ export function evaluateSavingsSurplus(params: {
   const cumulativeExpenses = roundVal(Math.max(0, params.cumulativeExpenses || 0));
   const targetAmount = Math.max(1, roundVal(params.targetAmount || 1));
   const surplusTriggerThreshold = Math.max(0, roundVal(params.surplusTriggerThreshold || 0));
+  const minimumBalanceThreshold = Math.max(0, roundVal(params.minimumBalanceThreshold || 0));
+  const effectiveBalanceGate = roundVal(minimumBalanceThreshold + surplusTriggerThreshold);
+
+  const totalScopedBalance = roundVal(params.totalScopedBalance ?? 0);
+  const claimedSavingsTotal = roundVal(Math.max(0, params.claimedSavingsTotal ?? 0));
+  const lockedSavings = claimedSavingsTotal;
+  const floatingSpendableCash = roundVal(Math.max(0, totalScopedBalance - claimedSavingsTotal));
+
+  const expectedExistingMoney = roundVal(effectiveBalanceGate + claimedSavingsTotal);
+  const expectedMoneyShortfall = roundVal(Math.max(0, expectedExistingMoney - totalScopedBalance));
+  const isBelowExpectedMoney = claimedSavingsTotal > 0 && totalScopedBalance < expectedExistingMoney;
+
   const netSurplus = roundVal(cumulativeIncome - cumulativeExpenses);
   const clampedCurrent = Math.max(0, netSurplus);
   const peakNetSurplus = roundVal(Math.max(clampedCurrent, params.peakNetSurplus ?? clampedCurrent));
   const surplusDropAmount = peakNetSurplus > clampedCurrent ? roundVal(peakNetSurplus - clampedCurrent) : 0;
   const hasSurplusDecreased = surplusDropAmount > 0;
 
-  if (cumulativeExpenses >= cumulativeIncome || netSurplus <= 0) {
-    let statusMessage = `Expenses currently match income — 0 ${displayCode} currently saved.`;
-    if (cumulativeIncome === 0 && cumulativeExpenses === 0) {
-      statusMessage = `No income or expenses logged yet — 0 ${displayCode} currently saved.`;
-    } else if (cumulativeExpenses > cumulativeIncome) {
-      statusMessage = hasSurplusDecreased
-        ? `Expenses currently exceed income — 0 ${displayCode} currently saved. Net surplus decreased due to recent expenses.`
-        : `Expenses currently exceed income — 0 ${displayCode} currently saved.`;
-    }
-
+  if (totalScopedBalance <= 0) {
+    const planSavedAmount = Math.min(claimedSavingsTotal, targetAmount);
+    const planPercentComplete = Math.min(100, Math.round((planSavedAmount / targetAmount) * 100));
     return {
+      triggerMode,
       cumulativeIncome,
       cumulativeExpenses,
-      netSurplus: Math.min(0, netSurplus),
+      netSurplus,
+      totalScopedBalance,
+      lockedSavings,
+      claimedSavingsTotal,
+      expectedExistingMoney,
+      isBelowExpectedMoney,
+      expectedMoneyShortfall,
+      floatingSpendableCash,
+      minimumBalanceThreshold,
+      effectiveBalanceGate,
       peakNetSurplus,
       hasSurplusDecreased,
       surplusDropAmount,
@@ -226,20 +265,32 @@ export function evaluateSavingsSurplus(params: {
       status: "NO_SURPLUS",
       isTriggered: false,
       availableSavings: 0,
-      planSavedAmount: 0,
-      planPercentComplete: 0,
-      isPlanTargetReached: false,
-      amountToTrigger: surplusTriggerThreshold,
-      statusMessage,
+      planSavedAmount,
+      planPercentComplete,
+      isPlanTargetReached: planSavedAmount >= targetAmount,
+      amountToTrigger: expectedExistingMoney,
+      statusMessage: `Scoped wallet balance is 0 ${displayCode} — savings start counting once balance exceeds ${effectiveBalanceGate} ${displayCode}.`,
     };
   }
 
-  if (netSurplus < surplusTriggerThreshold) {
-    const amountToTrigger = roundVal(Math.max(0, surplusTriggerThreshold - netSurplus));
+  if (floatingSpendableCash <= effectiveBalanceGate) {
+    const amountToTrigger = roundVal(Math.max(0, effectiveBalanceGate - floatingSpendableCash));
+    const planSavedAmount = Math.min(claimedSavingsTotal, targetAmount);
+    const planPercentComplete = Math.min(100, Math.round((planSavedAmount / targetAmount) * 100));
     return {
+      triggerMode,
       cumulativeIncome,
       cumulativeExpenses,
       netSurplus,
+      totalScopedBalance,
+      lockedSavings,
+      claimedSavingsTotal,
+      expectedExistingMoney,
+      isBelowExpectedMoney,
+      expectedMoneyShortfall,
+      floatingSpendableCash,
+      minimumBalanceThreshold,
+      effectiveBalanceGate,
       peakNetSurplus,
       hasSurplusDecreased,
       surplusDropAmount,
@@ -248,25 +299,39 @@ export function evaluateSavingsSurplus(params: {
       status: "BELOW_THRESHOLD",
       isTriggered: false,
       availableSavings: 0,
-      planSavedAmount: 0,
-      planPercentComplete: 0,
-      isPlanTargetReached: false,
+      planSavedAmount,
+      planPercentComplete,
+      isPlanTargetReached: planSavedAmount >= targetAmount,
       amountToTrigger,
-      statusMessage: hasSurplusDecreased
-        ? `Net surplus decreased due to recent expenses and is below the trigger threshold — unmoved virtual savings reset to 0 ${displayCode}.`
-        : `Surplus trigger threshold not yet reached — Savings Plan progress stays at 0 ${displayCode} until unlocked.`,
+      statusMessage: isBelowExpectedMoney
+        ? `Scoped balance (${totalScopedBalance} ${displayCode}) is below expected ${expectedExistingMoney} ${displayCode} (Threshold + Claimed Savings).`
+        : `Scoped balance must exceed ${effectiveBalanceGate} ${displayCode} before new savings start counting.`,
     };
   }
 
-  const availableSavings = floorToCurrencyUnit(netSurplus, decimals);
-  const planSavedAmount = Math.min(availableSavings, targetAmount);
+  const availableSavings = floorToCurrencyUnit(
+    Math.max(0, floatingSpendableCash - effectiveBalanceGate),
+    decimals
+  );
+  const totalProgress = roundVal(availableSavings + claimedSavingsTotal);
+  const planSavedAmount = Math.min(totalProgress, targetAmount);
   const planPercentComplete = Math.min(100, Math.round((planSavedAmount / targetAmount) * 100));
-  const isPlanTargetReached = availableSavings >= targetAmount;
+  const isPlanTargetReached = totalProgress >= targetAmount;
 
   return {
+    triggerMode,
     cumulativeIncome,
     cumulativeExpenses,
     netSurplus,
+    totalScopedBalance,
+    lockedSavings,
+    claimedSavingsTotal,
+    expectedExistingMoney,
+    isBelowExpectedMoney,
+    expectedMoneyShortfall,
+    floatingSpendableCash,
+    minimumBalanceThreshold,
+    effectiveBalanceGate,
     peakNetSurplus,
     hasSurplusDecreased,
     surplusDropAmount,
@@ -280,10 +345,8 @@ export function evaluateSavingsSurplus(params: {
     isPlanTargetReached,
     amountToTrigger: 0,
     statusMessage: isPlanTargetReached
-      ? "Target Reached! Your net surplus has fulfilled your Savings Plan goal."
-      : hasSurplusDecreased
-      ? "Net surplus decreased due to recent expenses — unmoved virtual savings adjusted accordingly."
-      : "Surplus trigger unlocked — net surplus is actively allocating into your Savings Plan.",
+      ? "Target Reached! Your scoped balance above the minimum threshold has fulfilled your Savings Plan goal."
+      : `Minimum balance gate cleared — ${availableSavings} ${displayCode} above ${effectiveBalanceGate} ${displayCode} is actively allocating.`,
   };
 }
 
@@ -375,15 +438,21 @@ export function allocateSavingsByPriority(
   let remainingUnits = toUnits(availableSavings);
 
   // Normalize & sort items deterministically
-  const normalized = items.map((item, idx) => ({
-    ...item,
-    id: String(item._id || item.clientId || `item_${idx}`),
-    priorityRank: Math.max(1, Math.floor(item.priorityRank || 1)),
-    targetUnits: Math.max(1, toUnits(item.targetAmount || 1)),
-    order: item.order ?? idx,
-    percentage: Number(item.percentage) || 0,
-    transferredAmount: Math.max(0, Number(item.transferredAmount) || 0),
-  }));
+  const normalized = items.map((item, idx) => {
+    const spentAmount = Math.max(0, Math.min(item.targetAmount || 0, Number(item.spentAmount) || 0));
+    const effectiveTargetAmount = Math.max(0, (item.targetAmount || 0) - spentAmount);
+    return {
+      ...item,
+      id: String(item._id || item.clientId || `item_${idx}`),
+      priorityRank: Math.max(1, Math.floor(item.priorityRank || 1)),
+      effectiveTargetAmount,
+      targetUnits: Math.max(0, toUnits(effectiveTargetAmount)),
+      order: item.order ?? idx,
+      percentage: Number(item.percentage) || 0,
+      transferredAmount: Math.max(0, Number(item.transferredAmount) || 0),
+      spentAmount,
+    };
+  });
 
   const allocatedUnitsMap = new Map<string, number>();
   const directUnitsMap = new Map<string, number>();
@@ -510,21 +579,40 @@ export function allocateSavingsByPriority(
     const allocUnits = allocatedUnitsMap.get(item.id) || 0;
     const allocatedAmount = fromUnits(allocUnits);
     const directAmount = fromUnits(directUnitsMap.get(item.id) || 0);
-    const remainingToTarget = Math.max(0, item.targetAmount - allocatedAmount);
+    const effectiveTargetAmount = item.effectiveTargetAmount;
+    const remainingToTarget = Math.max(0, effectiveTargetAmount - allocatedAmount);
     const percentComplete =
-      item.targetAmount > 0 ? Math.min(100, Math.round((allocatedAmount / item.targetAmount) * 100)) : 0;
-    const isTargetReached = allocatedAmount >= item.targetAmount && item.targetAmount > 0;
+      effectiveTargetAmount > 0
+        ? Math.min(100, Math.round((allocatedAmount / effectiveTargetAmount) * 100))
+        : item.spentAmount > 0
+        ? 100
+        : 0;
+    const isTargetReached =
+      (effectiveTargetAmount > 0 && allocatedAmount >= effectiveTargetAmount) ||
+      (effectiveTargetAmount === 0 && item.spentAmount > 0);
     const transferredAmount = Math.min(item.targetAmount, item.transferredAmount);
-    const remainingTransferable = isTargetReached ? Math.max(0, item.targetAmount - transferredAmount) : 0;
-    const isFullyTransferred = transferredAmount >= item.targetAmount && item.targetAmount > 0;
+    const remainingTransferable =
+      effectiveTargetAmount > 0 && isTargetReached
+        ? Math.max(0, effectiveTargetAmount - Math.max(0, transferredAmount - item.spentAmount))
+        : 0;
+    const isFullyTransferred =
+      transferredAmount >= item.targetAmount && item.targetAmount > 0;
+    const remainingSpendable = isTargetReached
+      ? Math.max(0, effectiveTargetAmount)
+      : Math.max(0, transferredAmount - item.spentAmount);
+    const isFullySpent = item.spentAmount >= item.targetAmount && item.targetAmount > 0;
 
     return {
       ...item,
+      effectiveTargetAmount,
       allocatedAmount,
       remainingToTarget,
       percentComplete,
       isTargetReached,
       transferredAmount,
+      spentAmount: item.spentAmount,
+      remainingSpendable,
+      isFullySpent,
       remainingTransferable,
       isFullyTransferred,
       overflowReceived: Math.max(0, allocatedAmount - directAmount),

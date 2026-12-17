@@ -19,6 +19,7 @@ import { WalletGraphic } from "@/components/ui/AppIcons";
 import { useToast } from "@/components/ui/Toast";
 import EventModal, { EventData } from "@/components/admin/EventModal";
 import PageLoading from "@/components/ui/PageLoading";
+import { useLanguage } from "@/context/LanguageContext";
 
 interface EventItem {
   _id: string;
@@ -38,6 +39,7 @@ interface EventItem {
 export default function EventsPage() {
   const router = useRouter();
   const { toast } = useToast();
+  const { language, tr } = useLanguage();
 
   const [activeTab, setActiveTab] = useState<"RUNNING" | "FINISHED">("RUNNING");
   const [events, setEvents] = useState<EventItem[]>([]);
@@ -91,11 +93,11 @@ export default function EventsPage() {
         body: JSON.stringify({ status: nextStatus }),
       });
       if (res.ok) {
-        toast(nextStatus === "FINISHED" ? "Event finished" : "Event reopened", "success");
+        toast(nextStatus === "FINISHED" ? tr("Event finished", "Acara selesai") : tr("Event reopened", "Acara dibuka kembali"), "success");
         fetchEvents();
       }
     } catch {
-      toast("Failed to update status", "error");
+      toast(tr("Failed to update status", "Gagal memperbarui status"), "error");
     }
   };
 
@@ -109,13 +111,13 @@ export default function EventsPage() {
     try {
       const res = await fetch(`/api/finance/events/${pendingDeleteId}`, { method: "DELETE" });
       if (res.ok) {
-        toast("Event deleted", "info");
+        toast(tr("Event deleted", "Acara dihapus"), "info");
         fetchEvents();
       } else {
-        toast("Failed to delete event", "error");
+        toast(tr("Failed to delete event", "Gagal menghapus acara"), "error");
       }
     } catch {
-      toast("Failed to delete event", "error");
+      toast(tr("Failed to delete event", "Gagal menghapus acara"), "error");
     } finally {
       setShowDeleteConfirm(false);
       setPendingDeleteId(null);
@@ -145,7 +147,7 @@ export default function EventsPage() {
             >
               <ArrowLeft className="w-5 h-5" />
             </Link>
-            <h1 className="text-white text-lg font-bold">Events</h1>
+            <h1 className="text-white text-lg font-bold">{tr("Events", "Acara")}</h1>
           </div>
 
           <div className="flex items-center gap-2">
@@ -162,7 +164,7 @@ export default function EventsPage() {
               activeTab === "RUNNING" ? "text-white" : "text-slate-500 hover:text-slate-300"
             }`}
           >
-            RUNNING
+            {tr("RUNNING", "BERJALAN")}
             {activeTab === "RUNNING" && (
               <div className="absolute bottom-0 left-6 right-6 h-0.5 bg-white rounded-full" />
             )}
@@ -174,7 +176,7 @@ export default function EventsPage() {
               activeTab === "FINISHED" ? "text-white" : "text-slate-500 hover:text-slate-300"
             }`}
           >
-            FINISHED
+            {tr("FINISHED", "SELESAI")}
             {activeTab === "FINISHED" && (
               <div className="absolute bottom-0 left-6 right-6 h-0.5 bg-white rounded-full" />
             )}
@@ -188,7 +190,7 @@ export default function EventsPage() {
             onClick={openAddModal}
             className="w-12 h-12 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:scale-95 transition-all flex items-center justify-center shadow-lg cursor-pointer"
             style={{ boxShadow: "0 10px 25px -4px var(--color-primary-glow)" }}
-            aria-label="Add event"
+            aria-label={tr("Add event", "Tambah acara")}
           >
             <Plus className="w-6 h-6 text-white stroke-[2.5]" />
           </button>
@@ -198,7 +200,7 @@ export default function EventsPage() {
         <div className="mt-4">
           {loading ? (
             <div className="py-20 flex justify-center text-slate-500 text-sm">
-              Loading events…
+              {tr("Loading events…", "Memuat acara…")}
             </div>
           ) : filteredEvents.length === 0 ? (
             /* Empty State */
@@ -230,9 +232,13 @@ export default function EventsPage() {
                 </svg>
               </div>
 
-              <h3 className="text-white font-bold text-lg mb-1">No events</h3>
+              <h3 className="text-white font-bold text-lg mb-1">{tr("No events", "Tidak ada acara")}</h3>
               <p className="text-slate-400 text-xs mb-5">
-                Tap the <span className="font-bold text-white">+</span> button above to add new event
+                {language === "id" ? (
+                  <>Ketuk tombol <span className="font-bold text-white">+</span> di atas untuk menambah acara baru</>
+                ) : (
+                  <>Tap the <span className="font-bold text-white">+</span> button above to add new event</>
+                )}
               </p>
 
               <button
@@ -240,7 +246,7 @@ export default function EventsPage() {
                 onClick={openAddModal}
                 className="text-xs font-bold uppercase tracking-wider text-[var(--color-primary-light)] hover:underline cursor-pointer"
               >
-                EVENT
+                {tr("EVENT", "ACARA")}
               </button>
             </div>
           ) : (
@@ -265,12 +271,12 @@ export default function EventsPage() {
                         </div>
                         <p className="text-slate-400 text-xs">
                           {ev.endingDate
-                            ? `Ends: ${new Date(ev.endingDate).toLocaleDateString("en-GB", {
+                            ? `${tr("Ends", "Berakhir")}: ${new Date(ev.endingDate).toLocaleDateString(language === "id" ? "id-ID" : "en-GB", {
                                 day: "numeric",
                                 month: "short",
                                 year: "numeric",
                               })}`
-                            : "No end date set"}
+                            : tr("No end date set", "Tidak ada tanggal berakhir")}
                         </p>
                       </div>
                     </div>
@@ -280,7 +286,7 @@ export default function EventsPage() {
                         {ev.currency}
                       </span>
                       <p className="text-xs text-slate-400 mt-1 font-semibold">
-                        Spent:{" "}
+                        {tr("Spent:", "Terpakai:")}{" "}
                         <span className="text-white">
                           {formatMoney(ev.spent || 0, ev.currency)}
                         </span>
@@ -291,7 +297,7 @@ export default function EventsPage() {
                   {/* Footer with Wallet info & Quick Actions */}
                   <div className="flex items-center justify-between pt-2.5 border-t border-white/5 text-xs">
                     <span className="text-slate-400">
-                      Wallet: <strong className="text-white">{ev.walletId?.name || "All Wallets"}</strong>
+                      {tr("Wallet:", "Dompet:")} <strong className="text-white">{ev.walletId?.name || tr("All Wallets", "Semua Dompet")}</strong>
                     </span>
 
                     <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
@@ -299,7 +305,7 @@ export default function EventsPage() {
                         type="button"
                         onClick={() => openEditModal(ev)}
                         className="p-1.5 rounded-lg bg-white/5 text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
-                        title="Edit event"
+                        title={tr("Edit event", "Ubah acara")}
                       >
                         <Edit2 className="w-4 h-4" />
                       </button>
@@ -307,7 +313,7 @@ export default function EventsPage() {
                         type="button"
                         onClick={() => handleToggleStatus(ev)}
                         className="p-1.5 rounded-lg bg-white/5 text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
-                        title={ev.status === "RUNNING" ? "Mark Finished" : "Reopen"}
+                        title={ev.status === "RUNNING" ? tr("Mark Finished", "Tandai Selesai") : tr("Reopen", "Buka Kembali")}
                       >
                         {ev.status === "RUNNING" ? (
                           <CheckCircle2 className="w-4 h-4 text-[var(--color-primary-light)]" />
@@ -319,7 +325,7 @@ export default function EventsPage() {
                         type="button"
                         onClick={() => promptDeleteEvent(ev._id)}
                         className="p-1.5 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
-                        title="Delete event"
+                        title={tr("Delete event", "Hapus acara")}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -348,9 +354,12 @@ export default function EventsPage() {
               <AlertTriangle className="w-6 h-6" />
             </div>
             <div className="text-center">
-              <h3 className="text-white font-bold text-base">Delete event?</h3>
+              <h3 className="text-white font-bold text-base">{tr("Delete event?", "Hapus acara?")}</h3>
               <p className="text-slate-400 text-xs mt-1 leading-relaxed">
-                This event will be permanently removed. Connected transactions will no longer be linked to this event.
+                {tr(
+                  "This event will be permanently removed. Connected transactions will no longer be linked to this event.",
+                  "Acara ini akan dihapus permanen. Transaksi yang terhubung tidak akan lagi dikaitkan dengan acara ini."
+                )}
               </p>
             </div>
             <div className="flex gap-2 pt-2">
@@ -362,14 +371,14 @@ export default function EventsPage() {
                 }}
                 className="flex-1 py-3 rounded-xl bg-white/5 text-slate-300 font-semibold text-xs hover:bg-white/10 transition-colors"
               >
-                Cancel
+                {tr("Cancel", "Batal")}
               </button>
               <button
                 type="button"
                 onClick={confirmDeleteEvent}
                 className="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs transition-colors"
               >
-                Delete
+                {tr("Delete", "Hapus")}
               </button>
             </div>
           </div>

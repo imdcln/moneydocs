@@ -46,6 +46,13 @@ const config: CapacitorConfig = {
 
   // ─── Plugin defaults ─────────────────────────────────────────────────────
   plugins: {
+    // SystemBars: disable Capacitor's automatic CSS-only inset handling so
+    // MainActivity.java keeps top edge-to-edge behind the status bar while
+    // padding the bottom above the phone's navigation bar / footer menu.
+    SystemBars: {
+      insetsHandling: 'disable',
+      style: 'DARK',
+    },
     // StatusBar: draw edge-to-edge behind the status bar on dark theme
     StatusBar: {
       overlaysWebView: true,

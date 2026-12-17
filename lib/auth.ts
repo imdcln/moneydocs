@@ -9,6 +9,10 @@ import User from "@/models/User";
 import Account from "@/models/Account";
 import { registerOrUpdateDevice } from "@/lib/deviceManager";
 import { generateCollisionToken } from "@/lib/tokenUtils";
+import {
+  verifyGoogleIdToken,
+  upsertGoogleUserAndAccount,
+} from "@/lib/googleTokenVerifier";
 
 export const isGoogleConfigured = Boolean(
   process.env.GOOGLE_CLIENT_ID &&
@@ -94,6 +98,37 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               },
             },
           }),
+          Credentials({
+            id: "google-native",
+            name: "Google Native",
+            credentials: {
+              idToken: { label: "ID Token", type: "text" },
+            },
+            async authorize(credentials) {
+              const idToken = credentials?.idToken;
+              if (!idToken || typeof idToken !== "string") {
+                return null;
+              }
+              try {
+                const profile = await verifyGoogleIdToken(idToken);
+                const targetUser = await upsertGoogleUserAndAccount({
+                  email: profile.email,
+                  providerAccountId: profile.sub,
+                  name: profile.name,
+                  image: profile.picture,
+                });
+                return {
+                  id: String(targetUser._id),
+                  name: targetUser.name,
+                  email: targetUser.email,
+                  stayLoggedIn: true,
+                };
+              } catch (err) {
+                console.error("[NextAuth:GoogleNative] verify error:", err);
+                return null;
+              }
+            },
+          }),
         ]
       : []),
   ],
@@ -103,7 +138,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   callbacks: {
     ...authConfig.callbacks,
     async signIn({ user, account }) {
-      if (account?.provider === "credentials") {
+      if (account?.provider === "credentials" || account?.provider === "google-native") {
         if (user?.id) {
           try {
             const { headers, cookies } = await import("next/headers");
@@ -117,10 +152,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               userId: user.id,
               userAgent: ua,
               clientDeviceId,
-              sendNotification: false,
+              sendNotification: account.provider === "google-native",
             });
           } catch (devErr) {
-            console.error("[auth:credentials] device register error:", devErr);
+            console.error(`[auth:${account.provider}] device register error:`, devErr);
           }
         }
         return true;
@@ -230,77 +265,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           }
 
           // 2. Incoming Google sign-in / registration
-          const existingUser = await User.findOne({ email: cleanEmail }).select(
-            "+password +passwordHash"
-          );
-
-          let targetUser = existingUser;
-
-          if (!existingUser) {
-            // First-time user onboarding: frictionless log in to dashboard without password prompt
-            targetUser = await User.create({
-              name: user.name ?? cleanEmail.split("@")[0],
-              email: cleanEmail,
-              image: user.image ?? undefined,
-              googleId: account.providerAccountId,
-              passwordHash: null,
-              password: null,
-              authProvider: "google",
-              isVerified: true,
-              baseCurrency: "IDR",
-              hasCompletedOnboarding: false,
-            });
-
-            await Account.findOneAndUpdate(
-              { provider: "google", providerAccountId: account.providerAccountId },
-              {
-                userId: targetUser._id,
-                provider: "google",
-                providerAccountId: account.providerAccountId,
-                emailVerified: true,
-                type: "oauth",
-              },
-              { upsert: true, new: true }
-            );
-          } else {
-            // Existing user with this email: Google authentication verifies email ownership!
-            existingUser.googleId = account.providerAccountId;
-            existingUser.isVerified = true;
-            if (user.image && !existingUser.image) {
-              existingUser.image = user.image;
-            }
-            await existingUser.save();
-
-            await Account.findOneAndUpdate(
-              { provider: "google", providerAccountId: account.providerAccountId },
-              {
-                userId: existingUser._id,
-                provider: "google",
-                providerAccountId: account.providerAccountId,
-                emailVerified: true,
-                type: "oauth",
-              },
-              { upsert: true, new: true }
-            );
-
-            // Also maintain credentials Account mapping as well if credentials account existed
-            const hasExistingPassword = Boolean(
-              existingUser.passwordHash || existingUser.password
-            );
-            if (hasExistingPassword) {
-              await Account.findOneAndUpdate(
-                { provider: "credentials", providerAccountId: cleanEmail },
-                {
-                  userId: existingUser._id,
-                  provider: "credentials",
-                  providerAccountId: cleanEmail,
-                  emailVerified: true,
-                  type: "credentials",
-                },
-                { upsert: true, setDefaultsOnInsert: true }
-              );
-            }
-          }
+          const targetUser = await upsertGoogleUserAndAccount({
+            email: cleanEmail,
+            providerAccountId: account.providerAccountId,
+            name: user.name,
+            image: user.image,
+          });
 
           if (targetUser) {
             try {

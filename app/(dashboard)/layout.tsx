@@ -57,9 +57,9 @@ export default async function DashboardLayout({
             <SessionDeviceWatcher />
 
             {/* Dedicated route-level favicon enforcement */}
-            <link rel="icon" href="/assets/icons/favicon2.svg" type="image/svg+xml" />
-            <link rel="shortcut icon" href="/assets/icons/favicon2.svg" />
-            <link rel="apple-touch-icon" href="/assets/icons/favicon2.svg" />
+            <link rel="icon" href="/assets/icons/MoneyDocs_Logomark_Square.png" type="image/png" />
+            <link rel="shortcut icon" href="/assets/icons/MoneyDocs_Logomark_Square.png" />
+            <link rel="apple-touch-icon" href="/assets/icons/MoneyDocs_Logomark_Square.png" />
 
             {/* Main content container */}
             <main className="w-full pt-safe">{children}</main>

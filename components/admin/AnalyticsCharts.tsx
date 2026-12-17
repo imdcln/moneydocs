@@ -140,7 +140,7 @@ export default function AnalyticsCharts({ monthYear }: { monthYear: string }) {
         {view === "pie" ? (
           <>
             <ResponsiveContainer width="100%" height={200}>
-              <PieChart>
+              <PieChart accessibilityLayer={false}>
                 <Pie
                   data={pieData}
                   cx="50%"
@@ -149,6 +149,7 @@ export default function AnalyticsCharts({ monthYear }: { monthYear: string }) {
                   outerRadius={80}
                   paddingAngle={3}
                   dataKey="value"
+                  rootTabIndex={-1}
                 >
                   {pieData.map((_, i) => (
                     <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
@@ -177,7 +178,7 @@ export default function AnalyticsCharts({ monthYear }: { monthYear: string }) {
           </>
         ) : (
           <ResponsiveContainer width="100%" height={200}>
-            <BarChart data={barData} margin={{ top: 5, right: 5, bottom: 5, left: 0 }}>
+            <BarChart data={barData} accessibilityLayer={false} margin={{ top: 5, right: 5, bottom: 5, left: 0 }}>
               <XAxis
                 dataKey="day"
                 tick={{ fill: "#64748b", fontSize: 10 }}

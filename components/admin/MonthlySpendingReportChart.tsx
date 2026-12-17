@@ -22,6 +22,8 @@ import {
 import { formatMoney } from "@/lib/currency";
 import { getCategoryDisplayName, resolveCategoryHierarchy, calculateTrendComparison } from "@/lib/categories";
 import CategoryIcon from "@/components/ui/CategoryIcon";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateCategoryName } from "@/lib/i18n";
 
 interface Transaction {
   date: string | Date;
@@ -80,6 +82,7 @@ function SpendingReportView({
   globalCurrency: string;
   month: number;
 }) {
+  const { language, tr } = useLanguage();
   const [showSpendingHelp, setShowSpendingHelp] = useState(false);
   const getAmt = (tx: Transaction) =>
     tx.convertedToGlobal ?? tx.convertedAmountIDR ?? tx.amount ?? 0;
@@ -194,7 +197,7 @@ function SpendingReportView({
 
   const netSavings = totalIncome - totalExpense;
   const maxBar = Math.max(...categoryData.flatMap((c) => [c.cur, c.prev]), 1);
-  const monthLabel = new Date(2000, month - 1, 1).toLocaleString("en-US", {
+  const monthLabel = new Date(2000, month - 1, 1).toLocaleString(language === "id" ? "id-ID" : "en-US", {
     month: "short",
   });
 
@@ -210,7 +213,7 @@ function SpendingReportView({
           }`}
         >
           <p className="text-slate-400 text-[10px] font-medium uppercase tracking-wider">
-            Net savings
+            {tr("Net savings", "Tabungan bersih")}
           </p>
           <p
             className={`font-extrabold text-base mt-0.5 ${
@@ -225,10 +228,10 @@ function SpendingReportView({
         {topCategory && (
           <div className="flex-1 rounded-2xl px-3.5 py-2.5 bg-white/4 border border-white/6">
             <p className="text-slate-400 text-[10px] font-medium uppercase tracking-wider">
-              Top spend
+              {tr("Top spend", "Pengeluaran tertinggi")}
             </p>
             <p className="text-white font-bold text-sm mt-0.5 truncate">
-              {topCategory.parentName}
+              {translateCategoryName(topCategory.parentName, language)}
             </p>
           </div>
         )}
@@ -238,7 +241,7 @@ function SpendingReportView({
       {categoryData.length > 0 ? (
         <div className="space-y-3">
           <p className="text-slate-500 text-[10px] uppercase tracking-wider px-0.5">
-            Category breakdown · {monthLabel}
+            {tr("Category breakdown", "Rincian kategori")} · {monthLabel}
           </p>
 
           {categoryData.map((item) => {
@@ -259,7 +262,7 @@ function SpendingReportView({
                       size="sm"
                     />
                     <span className="text-white text-xs font-bold truncate">
-                      {item.parentName}
+                      {translateCategoryName(item.parentName, language)}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -313,8 +316,8 @@ function SpendingReportView({
                 {item.hasChildTransactions && (
                   <div className="pt-2.5 mt-2.5 border-t border-white/5 space-y-2">
                     <div className="flex items-center justify-between text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-0.5">
-                      <span>Sub-categories</span>
-                      <span className="text-slate-500">{item.subCategories.length} sub-items</span>
+                      <span>{tr("Sub-categories", "Sub-kategori")}</span>
+                      <span className="text-slate-500">{item.subCategories.length} {tr("sub-items", "sub-item")}</span>
                     </div>
 
                     <div className="space-y-2 pl-2 border-l-2 border-white/10">
@@ -338,7 +341,7 @@ function SpendingReportView({
                                   size="sm"
                                 />
                                 <span className="text-slate-200 text-xs font-medium truncate max-w-[130px]">
-                                  {sub.subName}
+                                  {translateCategoryName(sub.subName, language)}
                                 </span>
                               </div>
                               <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -444,6 +447,7 @@ export default function MonthlySpendingReportChart({
   globalCurrency,
   monthYear,
 }: MonthlySpendingReportChartProps) {
+  const { language, tr } = useLanguage();
   const [reportMode, setReportMode] = useState<ReportMode>("trending");
   // slideDir: 1 = going right (trending→spending), -1 = going left (spending→trending)
   const [slideDir, setSlideDir] = useState<1 | -1>(1);
@@ -592,26 +596,26 @@ export default function MonthlySpendingReportChart({
       {/* Header */}
       <div className="flex items-center justify-between">
         <h3 className="text-white text-base font-bold tracking-tight">
-          Report this month
+          {tr("Report this month", "Laporan bulan ini")}
         </h3>
         <Link
           href="/transactions"
           className="text-[var(--color-primary-light)] hover:opacity-80 text-xs font-semibold tracking-wide transition-colors"
         >
-          See reports
+          {tr("See reports", "Lihat laporan")}
         </Link>
       </div>
 
       {/* 2-Column Summary */}
       <div className="grid grid-cols-2 pt-1 pb-2 border-b border-white/6">
         <div>
-          <p className="text-slate-400 text-xs font-medium">Total spent</p>
+          <p className="text-slate-400 text-xs font-medium">{tr("Total spent", "Total pengeluaran")}</p>
           <p className="text-red-400 font-extrabold text-lg mt-0.5 tracking-tight">
             ≈ {formatMoney(totalExpense, globalCurrency)}
           </p>
         </div>
         <div className="text-right">
-          <p className="text-slate-400 text-xs font-medium">Total income</p>
+          <p className="text-slate-400 text-xs font-medium">{tr("Total income", "Total pemasukan")}</p>
           <p className="text-sky-400 font-extrabold text-lg mt-0.5 tracking-tight">
             ≈ {formatMoney(totalIncome, globalCurrency)}
           </p>
@@ -631,7 +635,7 @@ export default function MonthlySpendingReportChart({
                 </span>
               </div>
               <div className="flex items-center justify-between text-xs mt-1">
-                <span className="text-slate-500">Previous month:</span>
+                <span className="text-slate-500">{tr("Previous month:", "Bulan sebelumnya:")}</span>
                 <span className="text-slate-400 font-medium">
                   ≈ {formatMoney(selectedPrev, globalCurrency)}
                 </span>
@@ -643,6 +647,7 @@ export default function MonthlySpendingReportChart({
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart
                   data={chartData}
+                  accessibilityLayer={false}
                   onMouseMove={handleChartScrub}
                   onTouchMove={handleChartScrub}
                   onClick={handleChartScrub}
@@ -724,18 +729,18 @@ export default function MonthlySpendingReportChart({
               <div className="flex items-center gap-4">
                 <div className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
-                  <span className="text-slate-300 font-medium">This month</span>
+                  <span className="text-slate-300 font-medium">{tr("This month", "Bulan ini")}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-slate-500" />
                   <span className="text-slate-400 font-medium">
-                    Previous month
+                    {tr("Previous month", "Bulan sebelumnya")}
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowTrendingHelp((v) => !v)}
                     className="hover:text-slate-200 transition-colors text-slate-500"
-                    aria-label="Explain trending report"
+                    aria-label={tr("Explain trending report", "Jelaskan laporan tren")}
                   >
                     <HelpCircle className="w-3.5 h-3.5" />
                   </button>
@@ -743,9 +748,20 @@ export default function MonthlySpendingReportChart({
               </div>
               {showTrendingHelp && (
                 <div className="p-2.5 rounded-xl bg-[#1a1c24] border border-white/10 text-[11px] text-slate-300 leading-relaxed animate-fade-in">
-                  <p className="font-semibold text-white mb-1">📈 Trending Report</p>
-                  <p>Shows your <span className="text-red-400 font-semibold">cumulative spending</span> as it builds up day by day throughout this month (red line), compared to the same cumulative view of last month (grey line).</p>
-                  <p className="mt-1.5 text-slate-400">Hover or drag over the chart to see the exact total spent up to any date. The pulsing dot marks today.</p>
+                  <p className="font-semibold text-white mb-1">📈 {tr("Trending Report", "Laporan Tren")}</p>
+                  <p>
+                    {language === "id" ? (
+                      <>Menampilkan <span className="text-red-400 font-semibold">pengeluaran kumulatif</span> Anda hari demi hari sepanjang bulan ini (garis merah), dibandingkan dengan tampilan kumulatif yang sama bulan lalu (garis abu-abu).</>
+                    ) : (
+                      <>Shows your <span className="text-red-400 font-semibold">cumulative spending</span> as it builds up day by day throughout this month (red line), compared to the same cumulative view of last month (grey line).</>
+                    )}
+                  </p>
+                  <p className="mt-1.5 text-slate-400">
+                    {tr(
+                      "Hover or drag over the chart to see the exact total spent up to any date. The pulsing dot marks today.",
+                      "Arahkan atau seret pada grafik untuk melihat total pengeluaran hingga tanggal tertentu. Titik berkedip menandai hari ini."
+                    )}
+                  </p>
                 </div>
               )}
             </div>
@@ -790,7 +806,7 @@ export default function MonthlySpendingReportChart({
             }`}
           />
           <span className="tracking-wide min-w-[108px] text-center">
-            {reportMode === "trending" ? "Trending report" : "Spending report"}
+            {reportMode === "trending" ? tr("Trending report", "Laporan tren") : tr("Spending report", "Laporan pengeluaran")}
           </span>
           <div
             className={`h-1.5 rounded-full transition-all duration-300 ${

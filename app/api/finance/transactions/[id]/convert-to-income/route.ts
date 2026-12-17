@@ -129,11 +129,15 @@ export async function POST(
     tx.title = getCategoryDisplayName(cleanCategory, cleanSubCategory);
   }
 
-  // If tx has no walletId, assign walletId from claim payments
-  if (!tx.walletId && tx.debtPayments && tx.debtPayments.length > 0) {
+  // Ensure walletId and date reflect the deposit wallet and claim date from claim payments
+  if (tx.debtPayments && tx.debtPayments.length > 0) {
     const lastPaymentWithWallet = [...tx.debtPayments].reverse().find((p) => p.walletId);
     if (lastPaymentWithWallet?.walletId) {
       tx.walletId = new mongoose.Types.ObjectId(String(lastPaymentWithWallet.walletId));
+    }
+    const lastPaymentWithDate = [...tx.debtPayments].reverse().find((p) => p.date);
+    if (lastPaymentWithDate?.date) {
+      tx.date = new Date(lastPaymentWithDate.date);
     }
   }
 

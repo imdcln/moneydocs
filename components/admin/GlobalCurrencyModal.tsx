@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Check, Globe2, X } from "lucide-react";
 import { CURRENCY_INFO, SUPPORTED_CURRENCIES, SupportedCurrency } from "@/lib/currency";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
+import { useLanguage } from "@/context/LanguageContext";
 
 interface GlobalCurrencyModalProps {
   isOpen: boolean;
@@ -21,6 +22,7 @@ export default function GlobalCurrencyModal({
   onCurrencyChanged,
   isOnboarding = false,
 }: GlobalCurrencyModalProps) {
+  const { tr } = useLanguage();
   const [selected, setSelected] = useState<SupportedCurrency>(
     (currentCurrency as SupportedCurrency) || "IDR"
   );
@@ -97,12 +99,12 @@ export default function GlobalCurrencyModal({
                 </div>
                 <div>
                   <h3 className="text-white font-bold text-lg">
-                    {isOnboarding ? "Choose Global Currency" : "Global Currency"}
+                    {isOnboarding ? tr("Choose Global Currency", "Pilih Mata Uang Global") : tr("Global Currency", "Mata Uang Global")}
                   </h3>
                   <p className="text-slate-400 text-xs">
                     {isOnboarding
-                      ? "Set your main currency for total balance & reports"
-                      : "Total balance will be calculated in this currency"}
+                      ? tr("Set your main currency for total balance & reports", "Atur mata uang utama Anda untuk total saldo & laporan")
+                      : tr("Total balance will be calculated in this currency", "Total saldo akan dihitung dalam mata uang ini")}
                   </p>
                 </div>
               </div>
@@ -121,7 +123,7 @@ export default function GlobalCurrencyModal({
             <div className="my-3">
               <input
                 type="text"
-                placeholder="Search currency (e.g. IDR, USD, TWD)..."
+                placeholder={tr("Search currency (e.g. IDR, USD, TWD)...", "Cari mata uang (mis. IDR, USD, TWD)...")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full bg-[#1e2025] border border-white/8 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-[var(--color-primary)]"
@@ -171,7 +173,9 @@ export default function GlobalCurrencyModal({
                 className="w-full py-3.5 rounded-2xl bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white font-bold text-sm transition-all shadow-lg disabled:opacity-50"
                 style={{ boxShadow: "0 4px 14px var(--color-primary-glow)" }}
               >
-                {saving ? "Saving…" : `Confirm ${selected} (${CURRENCY_INFO[selected]?.symbol || ""})`}
+                {saving
+                  ? tr("Saving…", "Menyimpan…")
+                  : `${tr("Confirm", "Konfirmasi")} ${selected} (${CURRENCY_INFO[selected]?.symbol || ""})`}
               </button>
             </div>
           </motion.div>

@@ -33,6 +33,7 @@ import {
 } from "react";
 import { X, ChevronRight, ChevronLeft, CheckCircle2 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
+import { useLanguage } from "@/context/LanguageContext";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -95,6 +96,7 @@ export default function OnboardingSpotlight({
   padding = 10,
 }: OnboardingSpotlightProps) {
   const { currentColor } = useTheme();
+  const { tr } = useLanguage();
   const [rect, setRect] = useState<SpotlightRect | null>(null);
   const [tooltipPos, setTooltipPos] = useState<TooltipPos>({
     top: 0,
@@ -474,7 +476,7 @@ export default function OnboardingSpotlight({
                   className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-medium text-slate-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] transition-all cursor-pointer"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
-                  Back
+                  {tr("Back", "Kembali")}
                 </button>
               )}
 
@@ -491,12 +493,12 @@ export default function OnboardingSpotlight({
               >
                 {isLast ? (
                   <>
-                    <span>Get Started</span>
+                    <span>{tr("Get Started", "Mulai")}</span>
                     <CheckCircle2 className="w-3.5 h-3.5" />
                   </>
                 ) : (
                   <>
-                    <span>Next</span>
+                    <span>{tr("Next", "Lanjut")}</span>
                     <ChevronRight className="w-3.5 h-3.5" />
                   </>
                 )}

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { X, Share2, Mail, Trash2, Check, AlertTriangle } from "lucide-react";
+import { useLanguage } from "@/context/LanguageContext";
 
 interface ShareWalletModalProps {
   isOpen: boolean;
@@ -20,6 +21,7 @@ export default function ShareWalletModal({
   wallet,
   onUpdated,
 }: ShareWalletModalProps) {
+  const { tr } = useLanguage();
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -31,7 +33,7 @@ export default function ShareWalletModal({
   const handleShare = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !email.includes("@")) {
-      setError("Please enter a valid email address.");
+      setError(tr("Please enter a valid email address.", "Masukkan alamat email yang valid."));
       return;
     }
 
@@ -50,15 +52,15 @@ export default function ShareWalletModal({
       });
 
       if (res.ok) {
-        setSuccess(`Shared successfully with ${email}`);
+        setSuccess(tr(`Shared successfully with ${email}`, `Berhasil dibagikan ke ${email}`));
         setEmail("");
         onUpdated();
       } else {
         const d = await res.json();
-        setError(d.error || "Failed to share wallet.");
+        setError(d.error || tr("Failed to share wallet.", "Gagal membagikan dompet."));
       }
     } catch {
-      setError("Network error.");
+      setError(tr("Network error.", "Kesalahan jaringan."));
     } finally {
       setLoading(false);
     }
@@ -96,7 +98,7 @@ export default function ShareWalletModal({
             <div className="w-8 h-8 rounded-full bg-[var(--color-primary-subtle)] flex items-center justify-center text-[var(--color-primary-light)]">
               <Share2 className="w-4 h-4" />
             </div>
-            <h2 className="text-white font-bold text-base">Share {wallet.name}</h2>
+            <h2 className="text-white font-bold text-base">{tr("Share", "Bagikan")} {wallet.name}</h2>
           </div>
           <button
             onClick={onClose}
@@ -107,7 +109,10 @@ export default function ShareWalletModal({
         </div>
 
         <p className="text-slate-400 text-xs">
-          Allow other users to view and add transactions to this wallet together.
+          {tr(
+            "Allow other users to view and add transactions to this wallet together.",
+            "Izinkan pengguna lain melihat dan menambahkan transaksi ke dompet ini bersama-sama."
+          )}
         </p>
 
         <form onSubmit={handleShare} className="space-y-3">
@@ -131,14 +136,14 @@ export default function ShareWalletModal({
             className="w-full py-2.5 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white font-bold text-xs tracking-wide transition-all disabled:opacity-50 shadow-md"
             style={{ boxShadow: "0 4px 12px var(--color-primary-glow)" }}
           >
-            {loading ? "Sharing…" : "Invite Collaborator"}
+            {loading ? tr("Sharing…", "Membagikan…") : tr("Invite Collaborator", "Undang Kolaborator")}
           </button>
         </form>
 
         {/* Existing shared members */}
         {wallet.sharedWith && wallet.sharedWith.length > 0 && (
           <div className="border-t border-white/6 pt-3 space-y-2">
-            <p className="text-slate-400 text-xs font-semibold">Shared with:</p>
+            <p className="text-slate-400 text-xs font-semibold">{tr("Shared with:", "Dibagikan dengan:")}</p>
             <div className="space-y-1.5 max-h-36 overflow-y-auto">
               {wallet.sharedWith.map((sw) => (
                 <div
@@ -171,9 +176,10 @@ export default function ShareWalletModal({
               <AlertTriangle className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="text-white text-base font-bold">Remove access?</h3>
+              <h3 className="text-white text-base font-bold">{tr("Remove access?", "Hapus akses?")}</h3>
               <p className="text-slate-400 text-xs mt-1">
-                <span className="text-white font-semibold">{removeConfirmEmail}</span> will no longer have access to this wallet.
+                <span className="text-white font-semibold">{removeConfirmEmail}</span>{" "}
+                {tr("will no longer have access to this wallet.", "tidak akan memiliki akses ke dompet ini lagi.")}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-3 pt-2">
@@ -182,14 +188,14 @@ export default function ShareWalletModal({
                 onClick={() => setRemoveConfirmEmail(null)}
                 className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-semibold transition-colors"
               >
-                Cancel
+                {tr("Cancel", "Batal")}
               </button>
               <button
                 type="button"
                 onClick={confirmRemove}
                 className="w-full py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-colors shadow-lg shadow-red-600/30"
               >
-                Remove
+                {tr("Remove", "Hapus")}
               </button>
             </div>
           </div>

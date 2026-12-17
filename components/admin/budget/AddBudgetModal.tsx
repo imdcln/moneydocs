@@ -29,6 +29,8 @@ import BudgetCategoryIcons from "./BudgetCategoryIcons";
 import { CustomKeypadDrawer, formatKeypadDisplay, safeEvaluateMath } from "@/components/admin/CustomKeypad";
 import SelectTimeRangeModal from "./SelectTimeRangeModal";
 import SelectCategoryModal, { CategoryKey } from "./SelectCategoryModal";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateCategoryName } from "@/lib/i18n";
 
 interface Wallet {
   _id: string;
@@ -102,6 +104,7 @@ export default function AddBudgetModal({
   initialWalletId = "ALL",
   initialPeriodType = "MONTH",
 }: AddBudgetModalProps) {
+  const { language, tr } = useLanguage();
   const isEditing = !!initialBudget;
 
   const [selectedCategories, setSelectedCategories] = useState<CategoryKey[]>([]);
@@ -187,7 +190,7 @@ export default function AddBudgetModal({
   };
 
   const selectedWallet = wallets.find((w) => w._id === walletId);
-  const walletDisplayName = selectedWallet ? selectedWallet.name : "Total";
+  const walletDisplayName = selectedWallet ? selectedWallet.name : tr("Total", "Total");
   const activeCurrency = selectedWallet ? selectedWallet.currency : (initialBudget?.currency || userCurrency);
   const displayCurrencyCode = getCurrencyDisplayCode(activeCurrency);
 
@@ -210,13 +213,13 @@ export default function AddBudgetModal({
     }
     const numAmount = parseFloat(curAmount.replace(/,/g, ""));
     if (isNaN(numAmount) || numAmount <= 0) {
-      setError("Please enter a valid budget amount limit greater than 0.");
+      setError(tr("Please enter a valid budget amount limit greater than 0.", "Masukkan batas nominal anggaran yang valid lebih dari 0."));
       return;
     }
 
     // Start date must not be after end date
     if (startDate > endDate) {
-      setError("Start date must be before or equal to the end date.");
+      setError(tr("Start date must be before or equal to the end date.", "Tanggal mulai harus sebelum atau sama dengan tanggal akhir."));
       return;
     }
 
@@ -225,7 +228,7 @@ export default function AddBudgetModal({
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       if (endDate < today) {
-        setError("Budget period cannot be in the past. Please select a present or future time range.");
+        setError(tr("Budget period cannot be in the past. Please select a present or future time range.", "Periode anggaran tidak boleh di masa lalu. Pilih rentang waktu sekarang atau mendatang."));
         return;
       }
     }
@@ -286,16 +289,16 @@ export default function AddBudgetModal({
         onSuccess(periodType);
         onClose();
       } else {
-        setError(data.error || "Failed to save budget.");
+        setError(data.error || tr("Failed to save budget.", "Gagal menyimpan anggaran."));
       }
     } catch {
-      setError("A network error occurred. Please check your connection and try again.");
+      setError(tr("A network error occurred. Please check your connection and try again.", "Terjadi kesalahan jaringan. Periksa koneksi Anda dan coba lagi."));
     } finally {
       setSaving(false);
     }
   };
 
-  const periodDisplayText = formatBudgetPeriodDisplay(periodType, startDate, endDate);
+  const periodDisplayText = formatBudgetPeriodDisplay(periodType, startDate, endDate, language);
   const displayLabel = getCategoriesDisplayLabel(selectedCategories);
   const isAllCats = selectedCategories.includes("ALL_CATEGORIES");
   const isMultiCategories = !isAllCats && selectedCategories.length > 1;
@@ -335,7 +338,7 @@ export default function AddBudgetModal({
                 <X className="w-5 h-5 stroke-[2.2]" />
               </button>
               <h2 className="text-white font-bold text-lg tracking-tight">
-                {isEditing ? "Edit Budget" : "Add Budget"}
+                {isEditing ? tr("Edit Budget", "Ubah Anggaran") : tr("Add Budget", "Tambah Anggaran")}
               </h2>
             </div>
 
@@ -347,13 +350,13 @@ export default function AddBudgetModal({
                 {showBudgetNameSection && (
                   <div className="p-4 bg-white/[0.015]">
                     <label className="text-slate-400 text-xs font-medium block mb-1.5">
-                      Budget Name <span className="text-slate-500 font-normal">(optional)</span>
+                      {tr("Budget Name", "Nama Anggaran")} <span className="text-slate-500 font-normal">({tr("optional", "opsional")})</span>
                     </label>
                     <input
                       type="text"
                       value={budgetName}
                       onChange={(e) => setBudgetName(e.target.value)}
-                      placeholder="e.g. Utilities & Food"
+                      placeholder={tr("e.g. Utilities & Food", "mis. Utilitas & Makanan")}
                       maxLength={50}
                       className="w-full bg-transparent text-white text-base font-semibold placeholder:text-slate-600 focus:outline-none"
                     />
@@ -379,16 +382,16 @@ export default function AddBudgetModal({
                     <div className="min-w-0">
                       {noCategorySelected ? (
                         <span className="text-slate-400 text-base font-semibold truncate block">
-                          Select category...
+                          {tr("Select category...", "Pilih kategori...")}
                         </span>
                       ) : (
                         <>
                           <span className="text-white text-base font-semibold truncate block">
-                            {budgetName.trim() || displayLabel}
+                            {budgetName.trim() || (isAllCats ? tr("All Categories", "Semua Kategori") : translateCategoryName(displayLabel, language))}
                           </span>
                           {!isAllCats && selectedCategories.length > 1 && (
                             <span className="text-slate-400 text-xs block truncate">
-                              {displayLabel} • {selectedCategories.length} categories
+                              {displayLabel} • {selectedCategories.length} {tr("categories", "kategori")}
                             </span>
                           )}
                         </>
@@ -403,7 +406,7 @@ export default function AddBudgetModal({
                   onClick={() => setIsKeypadOpen(true)}
                   className="p-4 cursor-pointer hover:bg-white/[0.02] active:bg-white/[0.04] transition-colors"
                 >
-                  <span className="text-slate-400 text-xs block mb-1">Amount</span>
+                  <span className="text-slate-400 text-xs block mb-1">{tr("Amount", "Jumlah")}</span>
                   <div className="flex items-center gap-3">
                     <span className="px-2 py-0.5 rounded-md bg-[#252830] text-slate-300 text-xs font-bold tracking-wide">
                       {displayCurrencyCode}
@@ -460,7 +463,7 @@ export default function AddBudgetModal({
                       walletId === "ALL" ? "bg-[var(--color-primary-subtle)] text-[var(--color-primary-light)]" : "text-slate-300 hover:bg-white/5"
                     }`}
                   >
-                    <span>Total (All Wallets)</span>
+                    <span>{tr("Total (All Wallets)", "Total (Semua Dompet)")}</span>
                     {walletId === "ALL" && <Check className="w-4 h-4 text-[var(--color-primary-light)]" />}
                   </button>
                   {wallets.map((w) => (
@@ -501,8 +504,8 @@ export default function AddBudgetModal({
                 </div>
 
                 <div>
-                  <p className="text-white text-sm font-semibold">Repeat this budget</p>
-                  <p className="text-slate-400 text-xs">Budget will renew automatically.</p>
+                  <p className="text-white text-sm font-semibold">{tr("Repeat this budget", "Ulangi anggaran ini")}</p>
+                  <p className="text-slate-400 text-xs">{tr("Budget will renew automatically.", "Anggaran akan diperbarui secara otomatis.")}</p>
                 </div>
               </div>
 
@@ -511,7 +514,7 @@ export default function AddBudgetModal({
                 <div className="bg-red-500/10 border border-red-500/30 rounded-2xl p-3.5 flex items-start gap-3 animate-in fade-in duration-150">
                   <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
                   <div className="space-y-1 min-w-0">
-                    <p className="text-red-400 text-xs font-semibold">Cannot Save Budget</p>
+                    <p className="text-red-400 text-xs font-semibold">{tr("Cannot Save Budget", "Tidak Dapat Menyimpan Anggaran")}</p>
                     <p className="text-slate-300 text-xs leading-relaxed">{error}</p>
                   </div>
                 </div>
@@ -526,7 +529,7 @@ export default function AddBudgetModal({
                 disabled={saving}
                 className="w-full py-3.5 rounded-full bg-[#26282f] hover:bg-[#32353e] active:bg-[#22c55e] active:text-white text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] cursor-pointer disabled:opacity-50 text-center"
               >
-                {saving ? "Saving..." : "Save"}
+                {saving ? tr("Saving...", "Menyimpan...") : tr("Save", "Simpan")}
               </button>
             </div>
           </motion.div>
@@ -535,7 +538,7 @@ export default function AddBudgetModal({
           <CustomKeypadDrawer
             isOpen={isKeypadOpen}
             onClose={() => setIsKeypadOpen(false)}
-            title="Amount"
+            title={tr("Amount", "Jumlah")}
             currencyCode={displayCurrencyCode}
             displayValue={formatKeypadDisplay(rawAmount)}
             value={rawAmount}
@@ -552,7 +555,7 @@ export default function AddBudgetModal({
                   onClick={handleKeypadSubmit}
                   className="w-full py-3.5 rounded-full bg-[#26282f] hover:bg-[#32353e] active:bg-[#1f2026] text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] text-center cursor-pointer"
                 >
-                  Done
+                  {tr("Done", "Selesai")}
                 </button>
               </div>
             }

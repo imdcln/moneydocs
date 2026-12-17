@@ -148,6 +148,17 @@ export async function POST(req: NextRequest) {
         transferredAt: new Date(),
       } as any);
 
+      planDoc.activityLogs.unshift({
+        _id: new mongoose.Types.ObjectId(),
+        type: "GOAL_TRANSFER",
+        title: `Goal transferred: ${targetLabel}`,
+        message: `Transferred ${transferAmount.toLocaleString()} ${planCurrency} from "${targetLabel}" into "${wallet.name}".`,
+        amount: transferAmount,
+        walletId: wallet._id,
+        walletName: wallet.name,
+        createdAt: new Date(),
+      });
+
       await planDoc.save();
     }
 

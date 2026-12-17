@@ -14,6 +14,12 @@ import {
 import { GoogleIcon } from "@/components/ui/AppIcons";
 import { useTheme } from "@/context/ThemeContext";
 import { useToast } from "@/components/ui/Toast";
+import { useLanguage } from "@/context/LanguageContext";
+import {
+  isNativeCapacitorApp,
+  signInWithNativeGoogle,
+  NativeGoogleCancelledError,
+} from "@/lib/nativeGoogleAuth";
 import {
   unlinkGoogleAction,
   setOrChangePasswordAction,
@@ -50,6 +56,7 @@ export default function LoginAndSecuritySection({
 }: LoginAndSecuritySectionProps) {
   const { currentColor } = useTheme();
   const { toast } = useToast();
+  const { tr } = useLanguage();
 
   const hasPassword = Boolean(user.hasPassword);
   const isGoogleLinked = Boolean(
@@ -88,6 +95,41 @@ export default function LoginAndSecuritySection({
 
   const [unlinkLoading, setUnlinkLoading] = useState(false);
   const [unlinkError, setUnlinkError] = useState("");
+  const [googleConnectLoading, setGoogleConnectLoading] = useState(false);
+
+  const handleConnectGoogle = async () => {
+    if (!isNativeCapacitorApp()) {
+      signIn("google", {
+        callbackUrl: "/account/my-account?linked=google",
+      });
+      return;
+    }
+
+    setGoogleConnectLoading(true);
+    try {
+      const { idToken } = await signInWithNativeGoogle();
+      const res = await fetch("/api/auth/link-google-native", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast(data.error || "Failed to connect Google account.", "error");
+        return;
+      }
+      toast("Google account connected!", "success");
+      onRefresh?.();
+    } catch (err) {
+      if (err instanceof NativeGoogleCancelledError) {
+        return;
+      }
+      const msg = err instanceof Error ? err.message : "Failed to connect Google account.";
+      toast(msg, "error");
+    } finally {
+      setGoogleConnectLoading(false);
+    }
+  };
 
   const handleOpenPasswordModal = () => {
     setCurrentPassword("");
@@ -104,15 +146,15 @@ export default function LoginAndSecuritySection({
     setPasswordSuccess("");
 
     if (newPassword.length < 6) {
-      setPasswordError("New password must be at least 6 characters long.");
+      setPasswordError(tr("New password must be at least 6 characters long.", "Kata sandi baru minimal 6 karakter."));
       return;
     }
     if (newPassword !== confirmPassword) {
-      setPasswordError("New passwords do not match.");
+      setPasswordError(tr("New passwords do not match.", "Kata sandi baru tidak cocok."));
       return;
     }
     if (hasPassword && !currentPassword) {
-      setPasswordError("Current password is required.");
+      setPasswordError(tr("Current password is required.", "Kata sandi saat ini wajib diisi."));
       return;
     }
 
@@ -125,19 +167,19 @@ export default function LoginAndSecuritySection({
       });
 
       if (!res.success) {
-        setPasswordError(res.error || "Failed to update password.");
+        setPasswordError(res.error || tr("Failed to update password.", "Gagal memperbarui kata sandi."));
         setPasswordLoading(false);
         return;
       }
 
-      setPasswordSuccess(res.message || "Password updated successfully!");
-      toast(res.message || "Password updated successfully!", "success");
+      setPasswordSuccess(res.message || tr("Password updated successfully!", "Kata sandi berhasil diperbarui!"));
+      toast(res.message || tr("Password updated successfully!", "Kata sandi berhasil diperbarui!"), "success");
       setTimeout(() => {
         setShowPasswordModal(false);
         onRefresh?.();
       }, 1200);
     } catch {
-      setPasswordError("An unexpected error occurred. Please try again.");
+      setPasswordError(tr("An unexpected error occurred. Please try again.", "Terjadi kesalahan tak terduga. Silakan coba lagi."));
     } finally {
       setPasswordLoading(false);
     }
@@ -145,7 +187,7 @@ export default function LoginAndSecuritySection({
 
   const handleUnlinkGoogle = async () => {
     if (!hasPassword) {
-      toast("Set a password before unlinking your Google account.", "error");
+      toast(tr("Set a password before unlinking your Google account.", "Atur kata sandi sebelum memutuskan tautan akun Google."), "error");
       return;
     }
 
@@ -154,17 +196,17 @@ export default function LoginAndSecuritySection({
     try {
       const res = await unlinkGoogleAction();
       if (!res.success) {
-        setUnlinkError(res.error || "Failed to unlink Google account.");
-        toast(res.error || "Failed to unlink Google account.", "error");
+        setUnlinkError(res.error || tr("Failed to unlink Google account.", "Gagal memutuskan tautan akun Google."));
+        toast(res.error || tr("Failed to unlink Google account.", "Gagal memutuskan tautan akun Google."), "error");
         setUnlinkLoading(false);
         return;
       }
 
-      toast("Google account unlinked successfully.", "success");
+      toast(tr("Google account unlinked successfully.", "Tautan akun Google berhasil diputuskan."), "success");
       setShowUnlinkModal(false);
       onRefresh?.();
     } catch {
-      setUnlinkError("Network error while unlinking Google.");
+      setUnlinkError(tr("Network error while unlinking Google.", "Gangguan jaringan saat memutuskan tautan Google."));
     } finally {
       setUnlinkLoading(false);
     }
@@ -173,7 +215,7 @@ export default function LoginAndSecuritySection({
   return (
     <div className="space-y-2">
       <span className="text-slate-400 text-xs font-semibold px-1 block">
-        Login &amp; Security
+        {tr("Login & Security", "Masuk & Keamanan")}
       </span>
 
       <div className="bg-[#141519] border border-white/8 rounded-2xl divide-y divide-white/6 overflow-hidden shadow-lg">
@@ -190,12 +232,12 @@ export default function LoginAndSecuritySection({
                 {isGoogleLinked && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                     <Check className="w-3 h-3" />
-                    <span>Linked</span>
+                    <span>{tr("Linked", "Terhubung")}</span>
                   </span>
                 )}
               </div>
               <p className="text-slate-400 text-xs mt-0.5">
-                {isGoogleLinked ? user.email : "Connect your Google account"}
+                {isGoogleLinked ? user.email : tr("Connect your Google account", "Hubungkan akun Google Anda")}
               </p>
             </div>
           </div>
@@ -211,25 +253,22 @@ export default function LoginAndSecuritySection({
                     ? "text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 cursor-pointer"
                     : "text-slate-600 bg-white/5 cursor-not-allowed opacity-50"
                 }`}
-                title={!hasPassword ? "Set a password before disconnecting Google" : undefined}
+                title={!hasPassword ? tr("Set a password before disconnecting Google", "Atur kata sandi sebelum memutuskan Google") : undefined}
               >
-                Unlink
+                {tr("Unlink", "Putuskan")}
               </button>
             ) : (
               <button
                 type="button"
-                onClick={() =>
-                  signIn("google", {
-                    callbackUrl: "/account/my-account?linked=google",
-                  })
-                }
-                className="text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider transition-all cursor-pointer"
+                disabled={googleConnectLoading}
+                onClick={handleConnectGoogle}
+                className="text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50"
                 style={{
                   backgroundColor: currentColor.subtle,
                   color: currentColor.primaryLight,
                 }}
               >
-                Connect
+                {googleConnectLoading ? tr("Connecting...", "Menghubungkan...") : tr("Connect", "Hubungkan")}
               </button>
             )}
           </div>
@@ -242,9 +281,9 @@ export default function LoginAndSecuritySection({
               <Key className="w-4 h-4" />
             </div>
             <div>
-              <span className="text-white font-medium text-sm">Password</span>
+              <span className="text-white font-medium text-sm">{tr("Password", "Kata Sandi")}</span>
               {!hasPassword && (
-                <p className="text-slate-400 text-xs mt-0.5">No password set</p>
+                <p className="text-slate-400 text-xs mt-0.5">{tr("No password set", "Kata sandi belum diatur")}</p>
               )}
             </div>
           </div>
@@ -259,7 +298,7 @@ export default function LoginAndSecuritySection({
                 color: currentColor.primaryLight,
               }}
             >
-              {hasPassword ? "Change" : "Set Password"}
+              {hasPassword ? tr("Change", "Ubah") : tr("Set Password", "Atur Sandi")}
             </button>
           </div>
         </div>
@@ -288,14 +327,14 @@ export default function LoginAndSecuritySection({
                 />
               </div>
               <div>
-                <span className="text-white font-medium text-sm">Email OTP Login</span>
+                <span className="text-white font-medium text-sm">{tr("Email OTP Login", "Login OTP Email")}</span>
                 <p
                   className="text-[11px] mt-0.5 text-slate-400"
                   style={emailOtpEnabled ? { color: currentColor.primaryLight } : undefined}
                 >
                   {emailOtpEnabled
-                    ? "6-digit code required on login"
-                    : "No code required on login"}
+                    ? tr("6-digit code required on login", "Kode 6 digit wajib saat masuk")
+                    : tr("No code required on login", "Tidak perlu kode saat masuk")}
                 </p>
               </div>
             </div>
@@ -327,7 +366,7 @@ export default function LoginAndSecuritySection({
           <div className="w-full max-w-sm bg-[#16181e] border border-white/10 rounded-3xl p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-white font-bold text-base">
-                {hasPassword ? "Change Password" : "Set Password"}
+                {hasPassword ? tr("Change Password", "Ubah Kata Sandi") : tr("Set Password", "Atur Kata Sandi")}
               </h3>
               <button
                 type="button"
@@ -341,21 +380,21 @@ export default function LoginAndSecuritySection({
             <form onSubmit={handlePasswordSubmit} className="space-y-3">
               {hasPassword && (
                 <div>
-                  <label className="text-[11px] text-slate-400 block mb-1">Current Password</label>
+                  <label className="text-[11px] text-slate-400 block mb-1">{tr("Current Password", "Kata Sandi Saat Ini")}</label>
                   <input
                     type="password"
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     required
                     className="w-full bg-[#20222a] border border-white/10 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-white/30"
-                    placeholder="Enter current password"
+                    placeholder={tr("Enter current password", "Masukkan kata sandi saat ini")}
                   />
                 </div>
               )}
 
               <div>
                 <label className="text-[11px] text-slate-400 block mb-1">
-                  New Password (min 6 characters)
+                  {tr("New Password (min 6 characters)", "Kata Sandi Baru (min. 6 karakter)")}
                 </label>
                 <input
                   type="password"
@@ -364,12 +403,12 @@ export default function LoginAndSecuritySection({
                   required
                   minLength={6}
                   className="w-full bg-[#20222a] border border-white/10 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-white/30"
-                  placeholder="Enter new password"
+                  placeholder={tr("Enter new password", "Masukkan kata sandi baru")}
                 />
               </div>
 
               <div>
-                <label className="text-[11px] text-slate-400 block mb-1">Confirm New Password</label>
+                <label className="text-[11px] text-slate-400 block mb-1">{tr("Confirm New Password", "Konfirmasi Kata Sandi Baru")}</label>
                 <input
                   type="password"
                   value={confirmPassword}
@@ -377,7 +416,7 @@ export default function LoginAndSecuritySection({
                   required
                   minLength={6}
                   className="w-full bg-[#20222a] border border-white/10 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-white/30"
-                  placeholder="Confirm new password"
+                  placeholder={tr("Confirm new password", "Konfirmasi kata sandi baru")}
                 />
               </div>
 
@@ -404,10 +443,10 @@ export default function LoginAndSecuritySection({
                 }}
               >
                 {passwordLoading
-                  ? "Saving..."
+                  ? tr("Saving...", "Menyimpan...")
                   : hasPassword
-                  ? "Update Password"
-                  : "Set Password"}
+                  ? tr("Update Password", "Perbarui Kata Sandi")
+                  : tr("Set Password", "Atur Kata Sandi")}
               </button>
             </form>
           </div>
@@ -423,9 +462,12 @@ export default function LoginAndSecuritySection({
             </div>
 
             <div className="text-center space-y-1">
-              <h3 className="text-white font-bold text-base">Unlink Google Account?</h3>
+              <h3 className="text-white font-bold text-base">{tr("Unlink Google Account?", "Putuskan Akun Google?")}</h3>
               <p className="text-slate-400 text-xs leading-relaxed">
-                You will no longer be able to sign in with Google. You will use your email and password to log in.
+                {tr(
+                  "You will no longer be able to sign in with Google. You will use your email and password to log in.",
+                  "Anda tidak lagi dapat masuk dengan Google. Anda akan menggunakan email dan kata sandi untuk masuk."
+                )}
               </p>
             </div>
 
@@ -441,7 +483,7 @@ export default function LoginAndSecuritySection({
                 onClick={() => setShowUnlinkModal(false)}
                 className="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 font-semibold text-xs transition-colors"
               >
-                Cancel
+                {tr("Cancel", "Batal")}
               </button>
               <button
                 type="button"
@@ -452,7 +494,7 @@ export default function LoginAndSecuritySection({
                 {unlinkLoading ? (
                   <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                 ) : (
-                  <span>Unlink Google</span>
+                  <span>{tr("Unlink Google", "Putuskan Google")}</span>
                 )}
               </button>
             </div>

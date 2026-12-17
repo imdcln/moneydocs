@@ -4,6 +4,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, Check } from "lucide-react";
 import { WALLET_TYPE_OPTIONS } from "@/lib/walletTypes";
 import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
+import { useLanguage } from "@/context/LanguageContext";
+import { WALLET_TYPE_ID } from "@/lib/i18n";
 
 interface WalletTypePickerModalProps {
   isOpen: boolean;
@@ -18,6 +20,7 @@ export default function WalletTypePickerModal({
   selectedType,
   onSelect,
 }: WalletTypePickerModalProps) {
+  const { language, tr } = useLanguage();
   const handleSelect = (value: string) => {
     onSelect(value);
     onClose();
@@ -43,13 +46,16 @@ export default function WalletTypePickerModal({
             >
               <ArrowLeft className="w-5 h-5 text-slate-300" />
             </button>
-            <h2 className="text-base font-bold text-white">Select Wallet Type</h2>
+            <h2 className="text-base font-bold text-white">{tr("Select Wallet Type", "Pilih Jenis Dompet")}</h2>
           </div>
 
           {/* Wallet Type List */}
           <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 pb-24">
             {WALLET_TYPE_OPTIONS.map((opt) => {
               const isSelected = (selectedType || "CASH").toUpperCase() === opt.value;
+              const idCopy = WALLET_TYPE_ID[opt.value];
+              const displayLabel = language === "id" && idCopy ? idCopy.label : opt.label;
+              const displayDesc = language === "id" && idCopy ? idCopy.description : opt.description;
               return (
                 <button
                   key={opt.value}
@@ -64,8 +70,8 @@ export default function WalletTypePickerModal({
                   <div className="flex items-center gap-3.5 min-w-0">
                     <WalletTypeIcon type={opt.value} size="lg" />
                     <div className="min-w-0">
-                      <p className="text-white text-sm font-semibold">{opt.label}</p>
-                      <p className="text-slate-400 text-xs truncate">{opt.description}</p>
+                      <p className="text-white text-sm font-semibold">{displayLabel}</p>
+                      <p className="text-slate-400 text-xs truncate">{displayDesc}</p>
                     </div>
                   </div>
 

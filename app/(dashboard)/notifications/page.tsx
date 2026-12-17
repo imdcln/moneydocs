@@ -19,8 +19,10 @@ import {
   X,
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
 import { cleanNotificationText } from "@/lib/notificationUtils";
+import { AppLanguage, trByLang } from "@/lib/i18n";
 
 type NotificationType = "SECURITY" | "BUDGET" | "SYSTEM" | "GENERAL" | "WALLET_INVITE";
 
@@ -57,25 +59,29 @@ function typeBg(type: NotificationType) {
   return "bg-white/5 border-white/8";
 }
 
-function typeLabel(type: NotificationType) {
-  if (type === "WALLET_INVITE") return "Invite";
-  return type.charAt(0) + type.slice(1).toLowerCase();
+function typeLabel(type: NotificationType, lang: AppLanguage) {
+  if (type === "WALLET_INVITE") return trByLang(lang, "Invite", "Undangan");
+  if (type === "SECURITY") return trByLang(lang, "Security", "Keamanan");
+  if (type === "BUDGET") return trByLang(lang, "Budget", "Anggaran");
+  if (type === "SYSTEM") return trByLang(lang, "System", "Sistem");
+  return trByLang(lang, "General", "Umum");
 }
 
-function timeAgo(dateStr: string) {
+function timeAgo(dateStr: string, lang: AppLanguage) {
   const diff = Date.now() - new Date(dateStr).getTime();
   const m = Math.floor(diff / 60000);
-  if (m < 1) return "Just now";
-  if (m < 60) return `${m}m ago`;
+  if (m < 1) return trByLang(lang, "Just now", "Baru saja");
+  if (m < 60) return lang === "id" ? `${m}m lalu` : `${m}m ago`;
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
+  if (h < 24) return lang === "id" ? `${h}j lalu` : `${h}h ago`;
   const d = Math.floor(h / 24);
-  if (d < 7) return `${d}d ago`;
-  return new Date(dateStr).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  if (d < 7) return lang === "id" ? `${d}h lalu` : `${d}d ago`;
+  return new Date(dateStr).toLocaleDateString(lang === "id" ? "id-ID" : "en-GB", { day: "numeric", month: "short" });
 }
 
 export default function NotificationsPage() {
   const { currentColor } = useTheme();
+  const { language, tr } = useLanguage();
   const { permission, isSubscribed, isRegistering, subscribe, unsubscribe } =
     usePushNotifications();
 
@@ -122,7 +128,7 @@ export default function NotificationsPage() {
     });
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
     setUnreadCount(0);
-    showToast("All marked as read");
+    showToast(tr("All marked as read", "Semua ditandai sudah dibaca"));
   };
 
   const markOneRead = async (id: string) => {
@@ -149,15 +155,15 @@ export default function NotificationsPage() {
     try {
       const res = await fetch("/api/notifications?all=true", { method: "DELETE" });
       if (!res.ok) {
-        showToast("Failed to delete notifications. Please try again.", "#ef4444");
+        showToast(tr("Failed to delete notifications. Please try again.", "Gagal menghapus notifikasi. Silakan coba lagi."), "#ef4444");
         return;
       }
       setNotifications([]);
       setUnreadCount(0);
       setShowDeleteAllConfirm(false);
-      showToast("All notifications deleted");
+      showToast(tr("All notifications deleted", "Semua notifikasi dihapus"));
     } catch {
-      showToast("Failed to delete notifications. Please try again.", "#ef4444");
+      showToast(tr("Failed to delete notifications. Please try again.", "Gagal menghapus notifikasi. Silakan coba lagi."), "#ef4444");
     } finally {
       setDeletingAll(false);
     }
@@ -195,13 +201,13 @@ export default function NotificationsPage() {
   const handleSubscribeToggle = async () => {
     if (isSubscribed) {
       await unsubscribe();
-      showToast("Device notifications disabled");
+      showToast(tr("Device notifications disabled", "Notifikasi perangkat dinonaktifkan"));
     } else {
       const ok = await subscribe();
       if (ok) {
-        showToast("Device notifications enabled! 🔔");
+        showToast(tr("Device notifications enabled! 🔔", "Notifikasi perangkat diaktifkan! 🔔"));
       } else if (permission === "denied") {
-        showToast("Notifications are blocked. Enable in browser settings.", "#ef4444");
+        showToast(tr("Notifications are blocked. Enable in browser settings.", "Notifikasi diblokir. Aktifkan di pengaturan browser."), "#ef4444");
       }
     }
   };
@@ -223,12 +229,12 @@ export default function NotificationsPage() {
         if (!notif.isRead) setUnreadCount((c) => Math.max(0, c - 1));
         showToast(
           action === "ACCEPT"
-            ? `Joined "${notif.metadata?.walletName || "wallet"}"! 🎉`
-            : "Invitation declined."
+            ? tr(`Joined "${notif.metadata?.walletName || "wallet"}"! 🎉`, `Bergabung ke "${notif.metadata?.walletName || "dompet"}"! 🎉`)
+            : tr("Invitation declined.", "Undangan ditolak.")
         );
       } else {
         const data = await res.json();
-        showToast(data.error || "Failed to respond. Please try again.", "#ef4444");
+        showToast(data.error || tr("Failed to respond. Please try again.", "Gagal merespons. Silakan coba lagi."), "#ef4444");
       }
     } finally {
       setRespondingInviteId(null);
@@ -252,9 +258,9 @@ export default function NotificationsPage() {
             <ArrowLeft className="w-4 h-4" />
           </Link>
           <div>
-            <h1 className="text-white font-bold text-lg leading-tight">Notifications</h1>
+            <h1 className="text-white font-bold text-lg leading-tight">{tr("Notifications", "Notifikasi")}</h1>
             {unreadCount > 0 && (
-              <p className="text-xs text-slate-400">{unreadCount} unread</p>
+              <p className="text-xs text-slate-400">{unreadCount} {tr("unread", "belum dibaca")}</p>
             )}
           </div>
         </div>
@@ -264,26 +270,26 @@ export default function NotificationsPage() {
             <button
               onClick={markAllRead}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-slate-300 hover:text-white transition-colors"
-              title="Mark all as read"
+              title={tr("Mark all as read", "Tandai semua sudah dibaca")}
             >
               <CheckCheck className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Mark all read</span>
+              <span className="hidden sm:inline">{tr("Mark all read", "Tandai dibaca")}</span>
             </button>
           )}
           {notifications.length > 0 && (
             <button
               onClick={() => setShowDeleteAllConfirm(true)}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-xs text-red-400 hover:text-red-300 transition-colors cursor-pointer"
-              title="Delete all notifications"
+              title={tr("Delete all notifications", "Hapus semua notifikasi")}
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Delete all</span>
+              <span className="hidden sm:inline">{tr("Delete all", "Hapus semua")}</span>
             </button>
           )}
           <button
             onClick={fetchNotifications}
             className="w-9 h-9 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 hover:text-white transition-colors"
-            title="Refresh"
+            title={tr("Refresh", "Segarkan")}
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
           </button>
@@ -294,19 +300,19 @@ export default function NotificationsPage() {
       <div className="p-4 rounded-2xl bg-[#141519] border border-white/8 space-y-3">
         <div className="flex items-center gap-2 mb-1">
           <Smartphone className="w-4 h-4" style={{ color: currentColor.primaryLight }} />
-          <h2 className="text-white font-semibold text-sm">Device Notifications</h2>
+          <h2 className="text-white font-semibold text-sm">{tr("Device Notifications", "Notifikasi Perangkat")}</h2>
         </div>
 
         {permission === "unsupported" ? (
           <p className="text-xs text-slate-400">
-            Your browser doesn&apos;t support push notifications. Try Chrome or Edge.
+            {tr("Your browser doesn't support push notifications. Try Chrome or Edge.", "Browser Anda tidak mendukung notifikasi push. Coba gunakan Chrome atau Edge.")}
           </p>
         ) : (
           <>
             <p className="text-xs text-slate-400">
               {isSubscribed
-                ? "Push notifications are active on this device. You'll receive alerts even when the app is closed."
-                : "Enable push notifications to receive alerts for security events, budget warnings, and app updates directly on this device."}
+                ? tr("Push notifications are active on this device. You'll receive alerts even when the app is closed.", "Notifikasi push aktif di perangkat ini. Anda akan menerima peringatan meskipun aplikasi ditutup.")
+                : tr("Enable push notifications to receive alerts for security events, budget warnings, and app updates directly on this device.", "Aktifkan notifikasi push untuk menerima peringatan keamanan, batas anggaran, dan pembaruan aplikasi langsung di perangkat ini.")}
             </p>
 
             {/* Not subscribed: single full-width enable button */}
@@ -318,7 +324,7 @@ export default function NotificationsPage() {
                 style={{ backgroundColor: currentColor.primary, color: "#fff" }}
               >
                 <BellRing className="w-4 h-4" />
-                {isRegistering ? "Requesting permission…" : "Enable Notifications"}
+                {isRegistering ? tr("Requesting permission…", "Meminta izin…") : tr("Enable Notifications", "Aktifkan Notifikasi")}
               </button>
             )}
 
@@ -331,12 +337,15 @@ export default function NotificationsPage() {
                 style={{ backgroundColor: "rgba(239,68,68,0.15)", color: "#f87171" }}
               >
                 <BellOff className="w-4 h-4" />
-                {isRegistering ? "Disabling…" : "Disable Notifications"}
+                {isRegistering ? tr("Disabling…", "Menonaktifkan…") : tr("Disable Notifications", "Nonaktifkan Notifikasi")}
               </button>
             )}
             {permission === "denied" && (
               <p className="text-xs text-red-400 mt-1">
-                ⚠️ Notifications are blocked in your browser. Go to browser settings → Site Settings → Notifications to allow them.
+                {tr(
+                  "⚠️ Notifications are blocked in your browser. Go to browser settings → Site Settings → Notifications to allow them.",
+                  "⚠️ Notifikasi diblokir di browser Anda. Buka pengaturan browser → Pengaturan Situs → Notifikasi untuk mengizinkannya."
+                )}
               </p>
             )}
           </>
@@ -356,7 +365,7 @@ export default function NotificationsPage() {
                 : { backgroundColor: "rgba(255,255,255,0.05)", color: "#94a3b8" }
             }
           >
-            {f === "ALL" ? "All" : typeLabel(f as NotificationType)}
+            {f === "ALL" ? tr("All", "Semua") : typeLabel(f as NotificationType, language)}
           </button>
         ))}
       </div>
@@ -374,11 +383,14 @@ export default function NotificationsPage() {
       ) : filtered.length === 0 ? (
         <div className="text-center py-16 space-y-2">
           <Bell className="w-12 h-12 mx-auto text-slate-600" />
-          <p className="text-white font-semibold">No notifications</p>
+          <p className="text-white font-semibold">{tr("No notifications", "Tidak ada notifikasi")}</p>
           <p className="text-slate-400 text-sm">
             {activeFilter === "ALL"
-              ? "You're all caught up! Notifications will appear here."
-              : `No ${activeFilter === "WALLET_INVITE" ? "wallet invite" : activeFilter.toLowerCase()} notifications yet.`}
+              ? tr("You're all caught up! Notifications will appear here.", "Semua sudah terbaca! Notifikasi akan muncul di sini.")
+              : tr(
+                  `No ${activeFilter === "WALLET_INVITE" ? "wallet invite" : activeFilter.toLowerCase()} notifications yet.`,
+                  `Belum ada notifikasi ${typeLabel(activeFilter as NotificationType, "id").toLowerCase()}.`
+                )}
           </p>
         </div>
       ) : (
@@ -407,7 +419,7 @@ export default function NotificationsPage() {
                       {cleanNotificationText(notif.title)}
                     </p>
                     <span className="text-slate-500 text-[10px] flex-shrink-0">
-                      {timeAgo(notif.createdAt)}
+                      {timeAgo(notif.createdAt, language)}
                     </span>
                   </div>
                   <p className="text-slate-300 text-xs leading-relaxed">{cleanNotificationText(notif.message)}</p>
@@ -420,7 +432,7 @@ export default function NotificationsPage() {
                       style={{ color: currentColor.primaryLight }}
                       onClick={(e) => e.stopPropagation()}
                     >
-                      View details →
+                      {tr("View details →", "Lihat detail →")}
                     </Link>
                   )}
 
@@ -440,7 +452,7 @@ export default function NotificationsPage() {
                         ) : (
                           <>
                             <Check className="w-3.5 h-3.5" />
-                            Accept
+                            {tr("Accept", "Terima")}
                           </>
                         )}
                       </button>
@@ -457,7 +469,7 @@ export default function NotificationsPage() {
                         ) : (
                           <>
                             <X className="w-3.5 h-3.5" />
-                            Decline
+                            {tr("Decline", "Tolak")}
                           </>
                         )}
                       </button>
@@ -473,7 +485,7 @@ export default function NotificationsPage() {
                   deleteOne(notif._id);
                 }}
                 className="absolute bottom-3 right-3 p-1 rounded-lg text-slate-600 hover:text-red-400 transition-colors"
-                title="Delete"
+                title={tr("Delete", "Hapus")}
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -485,7 +497,7 @@ export default function NotificationsPage() {
               onClick={() => setShowDeleteAllConfirm(true)}
               className="w-full py-3 text-xs text-slate-500 hover:text-red-400 transition-colors text-center cursor-pointer"
             >
-              Delete all notifications
+              {tr("Delete all notifications", "Hapus semua notifikasi")}
             </button>
           )}
         </div>
@@ -499,9 +511,12 @@ export default function NotificationsPage() {
               <AlertTriangle className="w-6 h-6" />
             </div>
             <div className="text-center">
-              <h3 className="text-white font-bold text-base">Delete all notifications?</h3>
+              <h3 className="text-white font-bold text-base">{tr("Delete all notifications?", "Hapus semua notifikasi?")}</h3>
               <p className="text-slate-400 text-xs mt-1 leading-relaxed">
-                All notifications will be permanently removed. This action cannot be undone.
+                {tr(
+                  "All notifications will be permanently removed. This action cannot be undone.",
+                  "Semua notifikasi akan dihapus permanen. Tindakan ini tidak dapat dibatalkan."
+                )}
               </p>
             </div>
             <div className="flex gap-2 pt-2">
@@ -511,7 +526,7 @@ export default function NotificationsPage() {
                 disabled={deletingAll}
                 className="flex-1 py-3 rounded-xl bg-white/5 text-slate-300 font-semibold text-xs hover:bg-white/10 cursor-pointer transition-colors disabled:opacity-50"
               >
-                Cancel
+                {tr("Cancel", "Batal")}
               </button>
               <button
                 type="button"
@@ -519,7 +534,7 @@ export default function NotificationsPage() {
                 disabled={deletingAll}
                 className="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs cursor-pointer transition-colors disabled:opacity-50"
               >
-                {deletingAll ? "Deleting…" : "Delete all"}
+                {deletingAll ? tr("Deleting…", "Menghapus…") : tr("Delete all", "Hapus semua")}
               </button>
             </div>
           </div>

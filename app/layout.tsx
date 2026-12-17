@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/context/ThemeContext";
+import { LanguageProvider } from "@/context/LanguageContext";
 import { Analytics } from "@vercel/analytics/next";
 import { TranslucentAmbientBg } from "@/components/TranslucentAmbientBg";
 
@@ -31,9 +32,9 @@ export const metadata: Metadata = {
   },
   description: "Money Docs — Personal finance & debt dashboard",
   icons: {
-    icon: "/assets/icons/favicon.svg",
-    shortcut: "/assets/icons/favicon.svg",
-    apple: "/assets/icons/favicon2.svg",
+    icon: "/assets/icons/MoneyDocs_Logomark_Circle.png",
+    shortcut: "/assets/icons/MoneyDocs_Logomark_Circle.png",
+    apple: "/assets/icons/MoneyDocs_Logomark_Square.png",
   },
 };
 
@@ -50,7 +51,7 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <meta name="apple-mobile-web-app-title" content="Money Docs" />
-        <link rel="apple-touch-icon" href="/assets/icons/favicon2.svg" />
+        <link rel="apple-touch-icon" href="/assets/icons/MoneyDocs_Logomark_Square.png" />
         <script
           id="dclne-theme-preinit"
           dangerouslySetInnerHTML={{
@@ -64,6 +65,10 @@ export default function RootLayout({
                   } else {
                     document.documentElement.removeAttribute('data-translucent');
                   }
+                  var savedLang = localStorage.getItem('dclne_language');
+                  if (savedLang === 'en' || savedLang === 'id') {
+                    document.documentElement.lang = savedLang;
+                  }
                 } catch (e) {}
               })();
             `,
@@ -75,7 +80,9 @@ export default function RootLayout({
       >
         <TranslucentAmbientBg />
         <ThemeProvider>
-          {children}
+          <LanguageProvider>
+            {children}
+          </LanguageProvider>
         </ThemeProvider>
         <Analytics />
       </body>

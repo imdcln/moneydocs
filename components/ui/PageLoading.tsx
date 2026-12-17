@@ -1,3 +1,8 @@
+"use client";
+
+import { useLanguage } from "@/context/LanguageContext";
+import { translateLoadingText } from "@/lib/i18n";
+
 interface PageLoadingProps {
   title?: string;
   subtitle?: string;
@@ -21,6 +26,10 @@ export default function PageLoading({
   fullScreen = false,
   className = "",
 }: PageLoadingProps) {
+  const { language } = useLanguage();
+  const displayTitle = translateLoadingText(title, language) ?? title;
+  const displaySubtitle = translateLoadingText(subtitle, language);
+
   const containerClasses = fullScreen
     ? `fixed inset-0 z-[80] bg-slate-50 dark:bg-[#0c0d10] flex items-center justify-center px-4 sm:px-6 overflow-x-hidden ${className}`
     : `min-h-[70vh] w-full max-w-full flex items-center justify-center px-4 sm:px-6 py-12 overflow-x-hidden ${className}`;
@@ -83,11 +92,11 @@ export default function PageLoading({
         {/* Minimal status copy */}
         <div className="space-y-1 max-w-full">
           <p className="font-heading text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            {title}
+            {displayTitle}
           </p>
-          {subtitle && (
+          {displaySubtitle && (
             <p className="text-xs font-medium leading-relaxed text-slate-500 dark:text-slate-400">
-              {subtitle}
+              {displaySubtitle}
             </p>
           )}
         </div>

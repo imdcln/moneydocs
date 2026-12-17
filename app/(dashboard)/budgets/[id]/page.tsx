@@ -36,6 +36,8 @@ import BudgetCategoryIcons from "@/components/admin/budget/BudgetCategoryIcons";
 import AddBudgetModal from "@/components/admin/budget/AddBudgetModal";
 import { useWalletContext } from "@/hooks/useWalletContext";
 import { useToast } from "@/components/ui/Toast";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateCategoryName } from "@/lib/i18n";
 
 interface BudgetDetailData {
   _id: string;
@@ -79,6 +81,7 @@ export default function BudgetDetailPage({
   const searchParams = useSearchParams();
   const { wallets, getPermissionsForWallet } = useWalletContext();
   const { toast } = useToast();
+  const { language, tr } = useLanguage();
 
   const [budget, setBudget] = useState<BudgetDetailData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -177,21 +180,21 @@ export default function BudgetDetailPage({
     try {
       const res = await fetch(`/api/finance/budgets?id=${budget._id}`, { method: "DELETE" });
       if (res.ok) {
-        toast("Budget deleted", "info");
+        toast(tr("Budget deleted", "Anggaran dihapus"), "info");
         router.push("/budgets");
       } else {
-        toast("Failed to delete budget", "error");
+        toast(tr("Failed to delete budget", "Gagal menghapus anggaran"), "error");
       }
     } catch {
-      toast("Failed to delete budget", "error");
+      toast(tr("Failed to delete budget", "Gagal menghapus anggaran"), "error");
     }
   };
 
   if (loading) {
     return (
       <PageLoading
-        title="Loading Budget Details..."
-        subtitle="Fetching category spending & limits"
+        title={tr("Loading Budget Details...", "Memuat Detail Anggaran...")}
+        subtitle={tr("Fetching category spending & limits", "Mengambil pengeluaran & batas kategori")}
       />
     );
   }
@@ -199,12 +202,12 @@ export default function BudgetDetailPage({
   if (!budget) {
     return (
       <div className="py-20 p-6 flex flex-col items-center justify-center text-center">
-        <p className="text-red-400 font-semibold mb-4">Budget not found</p>
+        <p className="text-red-400 font-semibold mb-4">{tr("Budget not found", "Anggaran tidak ditemukan")}</p>
         <button
           onClick={() => router.push("/budgets")}
           className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-sm font-bold text-white"
         >
-          Back to Budgets
+          {tr("Back to Budgets", "Kembali ke Anggaran")}
         </button>
       </div>
     );
@@ -344,7 +347,7 @@ export default function BudgetDetailPage({
           <ChevronLeft className="w-6 h-6" />
         </button>
 
-        <h1 className="text-white font-bold text-lg tracking-tight">Budget details</h1>
+        <h1 className="text-white font-bold text-lg tracking-tight">{tr("Budget details", "Detail anggaran")}</h1>
 
         <div className="flex items-center gap-1">
           {!budget.isOtherCategories && canUpdateBudget && (
@@ -352,7 +355,7 @@ export default function BudgetDetailPage({
               type="button"
               onClick={() => setShowEditModal(true)}
               className="w-9 h-9 rounded-full flex items-center justify-center text-slate-300 hover:text-[var(--color-primary-light)] active:bg-white/10 transition-colors cursor-pointer"
-              title="Edit budget"
+              title={tr("Edit budget", "Ubah anggaran")}
             >
               <SquarePen className="w-5 h-5" />
             </button>
@@ -362,7 +365,7 @@ export default function BudgetDetailPage({
               type="button"
               onClick={() => setShowDeleteConfirm(true)}
               className="w-9 h-9 rounded-full flex items-center justify-center text-slate-400 hover:text-red-400 active:bg-white/10 transition-colors cursor-pointer"
-              title="Delete budget"
+              title={tr("Delete budget", "Hapus anggaran")}
             >
               <Trash2 className="w-5 h-5" />
             </button>
@@ -380,7 +383,7 @@ export default function BudgetDetailPage({
               size="md"
             />
             <h3 className="text-white font-bold text-xl tracking-tight truncate">
-              {getBudgetDisplayName(budget)}
+              {translateCategoryName(getBudgetDisplayName(budget), language)}
             </h3>
           </div>
 
@@ -392,7 +395,7 @@ export default function BudgetDetailPage({
 
           <div className="flex items-center justify-between text-xs pt-0.5">
             <div>
-              <span className="text-slate-400 block text-[11px]">Spent</span>
+              <span className="text-slate-400 block text-[11px]">{tr("Spent", "Terpakai")}</span>
               <span className="text-white font-bold text-sm">
                 {formatMoney(budget.spent, budgetCurrency)}
               </span>
@@ -400,14 +403,14 @@ export default function BudgetDetailPage({
             <div className="text-right">
               {isOverspent ? (
                 <>
-                  <span className="text-red-400 block text-[11px] font-medium">Overspent</span>
+                  <span className="text-red-400 block text-[11px] font-medium">{tr("Overspent", "Melebihi")}</span>
                   <span className="text-red-400 font-bold text-sm">
                     {formatMoney(stats.overspent, budgetCurrency)}
                   </span>
                 </>
               ) : (
                 <>
-                  <span className="block text-[11px] font-medium" style={{ color: "var(--color-primary-light)" }}>Remaining</span>
+                  <span className="block text-[11px] font-medium" style={{ color: "var(--color-primary-light)" }}>{tr("Remaining", "Tersisa")}</span>
                   <span className="font-bold text-sm" style={{ color: "var(--color-primary-light)" }}>
                     {formatMoney(stats.remaining, budgetCurrency)}
                   </span>
@@ -434,7 +437,7 @@ export default function BudgetDetailPage({
               >
                 <div className="w-0.5 h-1.5 bg-white/40 mb-0.5" />
                 <span className="px-2 py-0.5 rounded-md bg-[#252830] text-slate-300 text-[9px] font-medium shadow-xs">
-                  Today
+                  {tr("Today", "Hari ini")}
                 </span>
               </div>
             )}
@@ -446,10 +449,10 @@ export default function BudgetDetailPage({
               <p className="text-white text-sm font-semibold">{rangeDateDisplay}</p>
               <p className="text-slate-400 text-xs">
                 {stats.isFinished
-                  ? "Finished"
+                  ? tr("Finished", "Selesai")
                   : stats.remainingDays === 0
-                  ? "Last day"
-                  : `${stats.remainingDays} days left`}
+                  ? tr("Last day", "Hari terakhir")
+                  : tr(`${stats.remainingDays} days left`, `${stats.remainingDays} hari tersisa`)}
               </p>
             </div>
           </div>
@@ -468,6 +471,7 @@ export default function BudgetDetailPage({
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart
                 data={chartData}
+                accessibilityLayer={false}
                 margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
               >
                 <XAxis dataKey="date" hide />
@@ -500,7 +504,7 @@ export default function BudgetDetailPage({
                   }}
                   formatter={(val, name) => [
                     formatMoney(Number(val) || 0, budgetCurrency),
-                    name === "actualSpent" ? "Actual Spent" : "Projected Spent",
+                    name === "actualSpent" ? tr("Actual Spent", "Pengeluaran Aktual") : tr("Projected Spent", "Proyeksi Pengeluaran"),
                   ]}
                 />
                 <Area
@@ -533,13 +537,13 @@ export default function BudgetDetailPage({
 
           <div className="space-y-3 pt-2 border-t border-white/6">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400">Recommended daily spending</span>
+              <span className="text-slate-400">{tr("Recommended daily spending", "Rekomendasi pengeluaran harian")}</span>
               <span className="text-white font-bold text-sm">
                 {formatMoney(stats.recommendedDaily, budgetCurrency)}
               </span>
             </div>
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400">Projected spending</span>
+              <span className="text-slate-400">{tr("Projected spending", "Proyeksi pengeluaran")}</span>
               <span
                 className={`font-bold text-sm ${
                   isProjectedOverspent ? "text-[#ef4444]" : "text-white"
@@ -549,7 +553,7 @@ export default function BudgetDetailPage({
               </span>
             </div>
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400">Actual daily spending</span>
+              <span className="text-slate-400">{tr("Actual daily spending", "Pengeluaran harian aktual")}</span>
               <span className="text-white font-bold text-sm">
                 {formatMoney(stats.actualDaily, budgetCurrency)}
               </span>
@@ -570,7 +574,7 @@ export default function BudgetDetailPage({
           className="w-full py-3.5 rounded-xl bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white font-black text-xs tracking-wider uppercase shadow-xl active:scale-98 transition-all cursor-pointer"
           style={{ boxShadow: "0 8px 20px -4px var(--color-primary-glow)" }}
         >
-          TRANSACTIONS LIST
+          {tr("TRANSACTIONS LIST", "DAFTAR TRANSAKSI")}
         </button>
       </div>
 
@@ -617,9 +621,9 @@ export default function BudgetDetailPage({
               <AlertTriangle className="w-6 h-6" />
             </div>
             <div className="text-center">
-              <h3 className="text-white font-bold text-base">Delete budget?</h3>
+              <h3 className="text-white font-bold text-base">{tr("Delete budget?", "Hapus anggaran?")}</h3>
               <p className="text-slate-400 text-xs mt-1 leading-relaxed">
-                This budget will be permanently removed. This cannot be undone.
+                {tr("This budget will be permanently removed. This cannot be undone.", "Anggaran ini akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.")}
               </p>
             </div>
             <div className="flex gap-2 pt-2">
@@ -627,13 +631,13 @@ export default function BudgetDetailPage({
                 onClick={() => setShowDeleteConfirm(false)}
                 className="flex-1 py-3 rounded-xl bg-white/5 text-slate-300 font-semibold text-xs hover:bg-white/10"
               >
-                Cancel
+                {tr("Cancel", "Batal")}
               </button>
               <button
                 onClick={handleDelete}
                 className="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs"
               >
-                Delete
+                {tr("Delete", "Hapus")}
               </button>
             </div>
           </div>

@@ -97,16 +97,22 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    // Preserve transfer history for existing allocation IDs
+    // Preserve transfer & spend history for existing allocation IDs
     const existingPlan = await SavingsPlan.findOne({ userId: user._id });
     const existingMap = new Map<
       string,
-      { transferredAmount: number; lastTransferredAt?: Date; lastTransferredWalletId?: mongoose.Types.ObjectId }
+      {
+        transferredAmount: number;
+        spentAmount: number;
+        lastTransferredAt?: Date;
+        lastTransferredWalletId?: mongoose.Types.ObjectId;
+      }
     >();
     if (existingPlan) {
       for (const a of existingPlan.allocations || []) {
         existingMap.set(String(a._id), {
           transferredAmount: a.transferredAmount ?? 0,
+          spentAmount: a.spentAmount ?? 0,
           lastTransferredAt: a.lastTransferredAt,
           lastTransferredWalletId: a.lastTransferredWalletId,
         });
@@ -123,6 +129,7 @@ export async function PUT(req: NextRequest) {
         percentage: item.percentage,
         order: item.order ?? 0,
         transferredAmount: prev?.transferredAmount ?? 0,
+        spentAmount: prev?.spentAmount ?? 0,
         lastTransferredAt: prev?.lastTransferredAt,
         lastTransferredWalletId: prev?.lastTransferredWalletId,
       };

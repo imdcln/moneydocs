@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, Search, Check, X } from "lucide-react";
 import Link from "next/link";
+import { useLanguage } from "@/context/LanguageContext";
 
 export interface EventOption {
   _id: string;
@@ -34,6 +35,7 @@ export default function SelectEventModal({
   onManage,
   navigating = false,
 }: SelectEventModalProps) {
+  const { language, tr } = useLanguage();
   const [events, setEvents] = useState<EventOption[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -82,7 +84,7 @@ export default function SelectEventModal({
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
-              <h2 className="text-base font-bold text-white">Select Event</h2>
+              <h2 className="text-base font-bold text-white">{tr("Select Event", "Pilih Acara")}</h2>
             </div>
 
             {onManage ? (
@@ -91,7 +93,7 @@ export default function SelectEventModal({
                 onClick={onManage}
                 className="text-xs font-bold text-[var(--color-primary-light)] hover:underline"
               >
-                MANAGE
+                {tr("MANAGE", "KELOLA")}
               </button>
             ) : (
               <Link
@@ -99,7 +101,7 @@ export default function SelectEventModal({
                 onClick={onClose}
                 className="text-xs font-bold text-[var(--color-primary-light)] hover:underline"
               >
-                MANAGE
+                {tr("MANAGE", "KELOLA")}
               </Link>
             )}
           </div>
@@ -110,7 +112,7 @@ export default function SelectEventModal({
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
               <input
                 type="text"
-                placeholder="Search event name..."
+                placeholder={tr("Search event name...", "Cari nama acara...")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full bg-[#1a1c22] border border-white/8 rounded-2xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-[var(--color-primary)]"
@@ -139,8 +141,8 @@ export default function SelectEventModal({
                   <X className="w-5 h-5" />
                 </div>
                 <div>
-                  <p className="text-sm font-semibold">No Event</p>
-                  <p className="text-xs text-slate-500">Unassign event from this transaction</p>
+                  <p className="text-sm font-semibold">{tr("No Event", "Tanpa Acara")}</p>
+                  <p className="text-xs text-slate-500">{tr("Unassign event from this transaction", "Lepas acara dari transaksi ini")}</p>
                 </div>
               </div>
 
@@ -152,17 +154,17 @@ export default function SelectEventModal({
             </button>
 
             {loading ? (
-              <div className="py-12 text-center text-slate-500 text-sm">Loading events…</div>
+              <div className="py-12 text-center text-slate-500 text-sm">{tr("Loading events…", "Memuat acara…")}</div>
             ) : filtered.length === 0 ? (
               <div className="py-12 text-center text-slate-500 text-sm">
-                <p>No events found.</p>
+                <p>{tr("No events found.", "Acara tidak ditemukan.")}</p>
                 {onManage ? (
                   <button
                     type="button"
                     onClick={onManage}
                     className="mt-2 inline-block text-xs font-bold text-[var(--color-primary-light)] hover:underline"
                   >
-                    Create an event in Events &amp; Travels
+                    {tr("Create an event in Events & Travels", "Buat acara di Acara & Perjalanan")}
                   </button>
                 ) : (
                   <Link
@@ -170,7 +172,7 @@ export default function SelectEventModal({
                     onClick={onClose}
                     className="mt-2 inline-block text-xs font-bold text-[var(--color-primary-light)] hover:underline"
                   >
-                    Create an event in Events &amp; Travels
+                    {tr("Create an event in Events & Travels", "Buat acara di Acara & Perjalanan")}
                   </Link>
                 )}
               </div>
@@ -206,14 +208,14 @@ export default function SelectEventModal({
                                 : "bg-slate-700 text-slate-400"
                             }`}
                           >
-                            {ev.status}
+                            {ev.status === "RUNNING" ? tr("RUNNING", "BERJALAN") : tr("FINISHED", "SELESAI")}
                           </span>
                         </div>
                         <p className="text-xs text-slate-400 mt-0.5">
-                          Currency: <span className="font-semibold text-white">{ev.currency}</span>
+                          {tr("Currency:", "Mata uang:")} <span className="font-semibold text-white">{ev.currency}</span>
                           {ev.endingDate && (
                             <span className="text-slate-500 ml-2">
-                              · Ends {new Date(ev.endingDate).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+                              · {tr("Ends", "Berakhir")} {new Date(ev.endingDate).toLocaleDateString(language === "id" ? "id-ID" : "en-GB", { day: "numeric", month: "short" })}
                             </span>
                           )}
                         </p>

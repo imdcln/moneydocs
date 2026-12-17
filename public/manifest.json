@@ -10,15 +10,15 @@
   "orientation": "portrait",
   "icons": [
     {
-      "src": "/assets/icons/favicon2.svg",
+      "src": "/assets/icons/MoneyDocs_Logomark_Square.png",
       "sizes": "any",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/assets/icons/favicon2.svg",
+      "src": "/assets/icons/MoneyDocs_Logomark_Square.png",
       "sizes": "192x192 512x512",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]

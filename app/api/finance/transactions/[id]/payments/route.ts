@@ -7,6 +7,7 @@ import { getUserWalletPermissions } from "@/lib/walletPermissions";
 import Wallet from "@/models/Wallet";
 import User from "@/models/User";
 import { getExchangeRates, convertCurrency, convertToIDR } from "@/lib/currency";
+import { isClaimableCategory } from "@/lib/categories";
 
 async function getUserId(): Promise<string | null> {
   const session = await auth();
@@ -114,7 +115,8 @@ export async function POST(
   }
 
   const cleanNote = note ? String(note).trim().slice(0, 300).replace(/[<>]/g, "") : undefined;
-  const paymentDate = date ? new Date(date) : new Date();
+  const parsedDate = date ? new Date(date) : new Date();
+  const paymentDate = isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
 
   const newPayment: IDebtPayment = {
     _id: new mongoose.Types.ObjectId(),
@@ -136,6 +138,13 @@ export async function POST(
   const newRepaidAmount = currentRepaid + numAmount;
   tx.debtRepaidAmount = newRepaidAmount;
   tx.debtStatus = newRepaidAmount >= tx.amount ? "PAID" : "PARTIAL";
+
+  // When claiming a claimable receivable, move the transaction to the deposit wallet
+  // and update its date to the claim date rather than keeping the creation date.
+  if (tx.type === "RECEIVABLE" && isClaimableCategory(tx.category, tx.subCategory)) {
+    tx.walletId = wallet._id;
+    tx.date = paymentDate;
+  }
 
   await tx.save();
 

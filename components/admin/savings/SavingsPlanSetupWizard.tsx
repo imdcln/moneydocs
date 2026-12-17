@@ -50,6 +50,7 @@ interface DraftAllocation extends SavingsAllocationInput {
 type KeypadTarget =
   | { kind: "TARGET" }
   | { kind: "THRESHOLD" }
+  | { kind: "MIN_BALANCE" }
   | { kind: "ALLOC_TARGET"; clientId: string }
   | { kind: "ALLOC_PCT"; clientId: string }
   | null;
@@ -83,8 +84,9 @@ export default function SavingsPlanSetupWizard({
   const [endDate, setEndDate] = useState(new Date().toISOString().slice(0, 10));
   const [targetAmount, setTargetAmount] = useState("");
 
-  // Step 3: Surplus Trigger Threshold
-  const [surplusTriggerThreshold, setSurplusTriggerThreshold] = useState("0");
+  // Step 3: Minimum Balance Threshold & Settings
+  const [minimumBalanceThreshold, setMinimumBalanceThreshold] = useState("0");
+  const [preventBelowExpectedBalance, setPreventBelowExpectedBalance] = useState(false);
 
   // Step 4: Optional Allocations
   const [allocations, setAllocations] = useState<DraftAllocation[]>([]);
@@ -111,8 +113,8 @@ export default function SavingsPlanSetupWizard({
 
     if (keypadTarget.kind === "TARGET") {
       setTargetAmount(num > 0 ? String(num) : "");
-    } else if (keypadTarget.kind === "THRESHOLD") {
-      setSurplusTriggerThreshold(String(num));
+    } else if (keypadTarget.kind === "MIN_BALANCE") {
+      setMinimumBalanceThreshold(String(num));
     } else if (keypadTarget.kind === "ALLOC_TARGET") {
       setAllocations((prev) =>
         prev.map((a) =>
@@ -247,9 +249,9 @@ export default function SavingsPlanSetupWizard({
       return;
     }
     if (step === 3) {
-      const parsedThreshold = Number(surplusTriggerThreshold || 0);
-      if (!Number.isFinite(parsedThreshold) || parsedThreshold < 0) {
-        setError("Surplus trigger threshold cannot be negative.");
+      const parsedMinBalance = Number(minimumBalanceThreshold || 0);
+      if (!Number.isFinite(parsedMinBalance) || parsedMinBalance < 0) {
+        setError("Minimum balance threshold cannot be negative.");
         return;
       }
       setStep(4);
@@ -291,8 +293,13 @@ export default function SavingsPlanSetupWizard({
           periodType,
           startDate: periodType === "CUSTOM" ? startDate : undefined,
           endDate: periodType === "CUSTOM" ? endDate : undefined,
-          surplusTriggerThreshold: Number(surplusTriggerThreshold || 0),
           includedWalletIds: walletMode === "SELECTED" ? selectedWalletIds : [],
+          triggerMode: "MINIMUM_BALANCE",
+          minimumBalanceThreshold: Number(minimumBalanceThreshold || 0),
+          surplusTriggerThreshold: 0,
+          settings: {
+            preventBelowExpectedBalance,
+          },
           allocations: skipAllocations
             ? []
             : allocations.map((a, idx) => ({
@@ -320,15 +327,15 @@ export default function SavingsPlanSetupWizard({
   const STEP_LABELS = [
     { num: 1, title: "Wallets" },
     { num: 2, title: "Goal & Time" },
-    { num: 3, title: "Surplus Gate" },
+    { num: 3, title: "Gate & Settings" },
     { num: 4, title: "Allocations" },
   ] as const;
 
   const keypadTitle =
     keypadTarget?.kind === "TARGET"
       ? "Target Savings Goal"
-      : keypadTarget?.kind === "THRESHOLD"
-      ? "Surplus Trigger Threshold"
+      : keypadTarget?.kind === "MIN_BALANCE"
+      ? "Minimum Balance Gate"
       : keypadTarget?.kind === "ALLOC_PCT"
       ? "Split Percentage (%)"
       : "Allocation Target";
@@ -610,31 +617,68 @@ export default function SavingsPlanSetupWizard({
           </div>
         )}
 
-        {/* ── STEP 3: Surplus Trigger Threshold ──────────────────────────── */}
+        {/* ── STEP 3: Minimum Balance Gate & Plan Settings ──────────────── */}
         {step === 3 && (
           <div className="space-y-4">
             <div className="flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-amber-400" />
-              <h3 className="text-white font-bold text-sm">
-                Minimum Surplus Trigger Threshold (Optional)
-              </h3>
+              <h3 className="text-white font-bold text-sm">Minimum Balance Gate &amp; Settings</h3>
             </div>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Keep your Savings Plan at <strong>0 {displayCode}</strong> until your cumulative net
-              surplus (Income − Expenses) reaches this amount. Leave at <strong>0</strong> to start
-              counting immediately.
-            </p>
 
-            <button
-              type="button"
-              onClick={() => openKeypad({ kind: "THRESHOLD" }, surplusTriggerThreshold)}
-              className="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-white/5 hover:bg-white/8 border border-white/10 text-left transition-colors cursor-pointer"
-            >
-              <span className="text-xs font-semibold text-slate-400">{symbol}</span>
-              <span className="text-lg font-extrabold text-white">
-                {surplusTriggerThreshold ? formatThousands(surplusTriggerThreshold) : "0"}
-              </span>
-            </button>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-300 block">
+                Minimum Balance Threshold ({displayCode})
+              </label>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Your scoped wallet balance above this threshold counts toward your savings and
+                allocations.
+              </p>
+              <button
+                type="button"
+                onClick={() => openKeypad({ kind: "MIN_BALANCE" }, minimumBalanceThreshold)}
+                className="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-white/5 hover:bg-white/8 border border-white/10 text-left transition-colors cursor-pointer"
+              >
+                <span className="text-xs font-semibold text-slate-400">{symbol}</span>
+                <span className="text-lg font-extrabold text-white">
+                  {minimumBalanceThreshold ? formatThousands(minimumBalanceThreshold) : "0"}
+                </span>
+              </button>
+            </div>
+
+            {/* Savings Plan Settings Section */}
+            <div className="pt-2 border-t border-white/8 space-y-2.5">
+              <p className="text-xs font-bold text-white">Savings Plan Settings</p>
+              <button
+                type="button"
+                onClick={() => setPreventBelowExpectedBalance((prev) => !prev)}
+                className={`w-full p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex items-start justify-between gap-3 ${
+                  preventBelowExpectedBalance
+                    ? "bg-emerald-500/12 border-emerald-500/35"
+                    : "bg-white/4 border-white/10 hover:bg-white/6"
+                }`}
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-xs font-bold text-white">
+                    Protect Threshold + Claimed Savings
+                  </p>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    Prevent creating or editing transactions that would drop your scoped balance
+                    below Threshold + Claimed Savings.
+                  </p>
+                </div>
+                <div
+                  className={`w-10 h-6 rounded-full p-0.5 transition-colors shrink-0 mt-0.5 ${
+                    preventBelowExpectedBalance ? "bg-emerald-500" : "bg-white/15"
+                  }`}
+                >
+                  <div
+                    className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                      preventBelowExpectedBalance ? "translate-x-4" : "translate-x-0"
+                    }`}
+                  />
+                </div>
+              </button>
+            </div>
           </div>
         )}
 

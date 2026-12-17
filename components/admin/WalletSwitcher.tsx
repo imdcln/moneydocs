@@ -6,6 +6,7 @@ import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
 import { CURRENCY_INFO, SupportedCurrency, getCurrencyDisplayCode } from "@/lib/currency";
 import { useWalletContext } from "@/hooks/useWalletContext";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
+import { useLanguage } from "@/context/LanguageContext";
 
 interface WalletSwitcherProps {
   className?: string;
@@ -20,6 +21,7 @@ export default function WalletSwitcher({
   iconOnly = false,
 }: WalletSwitcherProps) {
   const { wallets, selectedWalletId, setSelectedWalletId } = useWalletContext();
+  const { tr } = useLanguage();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -51,7 +53,7 @@ export default function WalletSwitcher({
           type="button"
           onClick={() => setOpen((v) => !v)}
           className="flex items-center gap-1 px-2 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/8 hover:border-white/15 transition-all cursor-pointer"
-          aria-label="Select wallet"
+          aria-label={tr("Select wallet", "Pilih dompet")}
         >
           {selectedWalletId === "ALL" ? (
             <Globe className="w-4 h-4 text-[var(--color-primary-light)] flex-shrink-0" />
@@ -70,7 +72,7 @@ export default function WalletSwitcher({
           type="button"
           onClick={() => setOpen((v) => !v)}
           className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#1b1d24] border border-white/8 hover:border-white/15 transition-all cursor-pointer"
-          aria-label="Select wallet"
+          aria-label={tr("Select wallet", "Pilih dompet")}
         >
           {selectedWalletId === "ALL" ? (
             <Globe className="w-4 h-4 text-[var(--color-primary-light)] flex-shrink-0" />

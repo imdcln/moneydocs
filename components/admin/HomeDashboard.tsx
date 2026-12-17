@@ -20,6 +20,8 @@ import BudgetCategoryIcons from "@/components/admin/budget/BudgetCategoryIcons";
 import { getBudgetCategoryIcons, getBudgetDisplayName } from "@/lib/budgetUtils";
 import { getCategoryDisplayName, isClaimableCategory } from "@/lib/categories";
 import { useAdminModal } from "@/hooks/useAdminModal";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateCategoryName } from "@/lib/i18n";
 
 const MonthlySpendingReportChart = dynamic(
   () => import("@/components/admin/MonthlySpendingReportChart"),
@@ -122,6 +124,7 @@ export default function HomeDashboard({
   }, []);
   const [showTooltip, setShowTooltip] = useState(false);
   const { openModal } = useAdminModal();
+  const { language, tr } = useLanguage();
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
@@ -150,7 +153,7 @@ export default function HomeDashboard({
             <button
               onClick={() => setHideBalance((h) => !h)}
               className="p-1 rounded-full text-slate-400 hover:text-white transition-colors"
-              aria-label={hideBalance ? "Show balance" : "Hide balance"}
+              aria-label={hideBalance ? tr("Show balance", "Tampilkan saldo") : tr("Hide balance", "Sembunyikan saldo")}
             >
               {hideBalance ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
             </button>
@@ -161,7 +164,7 @@ export default function HomeDashboard({
             <Link
               href="/transactions"
               className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 hover:text-white transition-colors"
-              aria-label="Search transactions"
+              aria-label={tr("Search transactions", "Cari transaksi")}
             >
               <Search className="w-4 h-4 sm:w-5 sm:h-5" />
             </Link>
@@ -170,8 +173,8 @@ export default function HomeDashboard({
             <Link
               href="/notifications"
               className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 hover:text-white transition-colors"
-              aria-label="Notifications"
-              title="Notifications"
+              aria-label={tr("Notifications", "Notifikasi")}
+              title={tr("Notifications", "Notifikasi")}
             >
               <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
               {unreadCount > 0 && (
@@ -183,7 +186,7 @@ export default function HomeDashboard({
 
         {/* Subtitle with info tooltip */}
         <div className="flex items-center gap-1.5 mt-1 text-xs text-slate-400">
-          <span>Total balance · {globalCurrency}</span>
+          <span>{tr("Total balance", "Total saldo")} · {globalCurrency}</span>
           <button
             onClick={() => setShowTooltip((t) => !t)}
             className="hover:text-slate-200 transition-colors"
@@ -194,7 +197,10 @@ export default function HomeDashboard({
 
         {showTooltip && (
           <div className="mt-2 p-3 rounded-2xl bg-[#1a1c22] border border-white/10 text-xs text-slate-300 animate-fade-in shadow-xl">
-            {`Total balance reflects the sum of all your wallets converted into your global currency (${globalCurrency}). Change your global currency anytime in Account Settings.`}
+            {tr(
+              `Total balance reflects the sum of all your wallets converted into your global currency (${globalCurrency}). Change your global currency anytime in Account Settings.`,
+              `Total saldo mencerminkan jumlah seluruh dompet Anda yang dikonversi ke mata uang global (${globalCurrency}). Ubah mata uang global kapan saja di Pengaturan Akun.`
+            )}
           </div>
         )}
       </div>
@@ -202,13 +208,13 @@ export default function HomeDashboard({
       {/* ── My Wallets Card (shows max of 3 wallets) ────────────────────── */}
       <div className="money-card p-5 bg-[#141519] border border-white/8 rounded-3xl shadow-xl">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-white text-base font-bold tracking-tight">My Wallets</h2>
+          <h2 className="text-white text-base font-bold tracking-tight">{tr("My Wallets", "Dompet Saya")}</h2>
           <Link
             href="/wallets"
             className="text-xs font-semibold tracking-wide transition-colors"
             style={{ color: "var(--color-primary-light)" }}
           >
-            See all
+            {tr("See all", "Lihat semua")}
           </Link>
         </div>
 
@@ -239,12 +245,12 @@ export default function HomeDashboard({
                         </p>
                         {isShared && (
                           <span className="text-[10px] bg-purple-500/20 text-purple-300 border border-purple-500/30 px-2 py-0.5 rounded-full font-medium">
-                            {ownerDisplayName}&apos;s wallet
+                            {language === "id" ? `Dompet ${ownerDisplayName}` : `${ownerDisplayName}'s wallet`}
                           </span>
                         )}
                       </div>
                       {wallet.isDefault && (
-                        <p className="text-slate-400 text-xs">Default wallet</p>
+                        <p className="text-slate-400 text-xs">{tr("Default wallet", "Dompet utama")}</p>
                       )}
                     </div>
                   </div>
@@ -262,9 +268,12 @@ export default function HomeDashboard({
             <div className="w-12 h-12 mx-auto mb-2 rounded-2xl bg-white/5 flex items-center justify-center text-slate-400">
               <Plus className="w-6 h-6" />
             </div>
-            <p className="text-white text-sm font-semibold">No wallets yet</p>
+            <p className="text-white text-sm font-semibold">{tr("No wallets yet", "Belum ada dompet")}</p>
             <p className="text-slate-400 text-xs mt-1 mb-3">
-              Add your Cash wallet to start tracking your daily expenses
+              {tr(
+                "Add your Cash wallet to start tracking your daily expenses",
+                "Tambahkan dompet Tunai Anda untuk mulai mencatat pengeluaran harian"
+              )}
             </p>
             <Link
               href="/wallets"
@@ -275,7 +284,7 @@ export default function HomeDashboard({
               }}
             >
               <Plus className="w-4 h-4 stroke-[3]" />
-              Create Cash Wallet
+              {tr("Create Cash Wallet", "Buat Dompet Tunai")}
             </Link>
           </div>
         )}
@@ -295,14 +304,14 @@ export default function HomeDashboard({
       {(() => {
         const tabLabel =
           activeBudgetTab === "WEEK"
-            ? "This Week"
+            ? tr("This Week", "Minggu Ini")
             : activeBudgetTab === "QUARTER"
-            ? "This Quarter"
+            ? tr("This Quarter", "Kuartal Ini")
             : activeBudgetTab === "YEAR"
-            ? "This Year"
+            ? tr("This Year", "Tahun Ini")
             : activeBudgetTab === "CUSTOM"
-            ? "Custom Range"
-            : "This Month";
+            ? tr("Custom Range", "Rentang Kustom")
+            : tr("This Month", "Bulan Ini");
 
         const tabBudgets = budgets.filter(
           (b) => (b.periodType || "MONTH") === activeBudgetTab
@@ -313,7 +322,7 @@ export default function HomeDashboard({
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <Target className="w-4 h-4" style={{ color: "var(--color-primary-light)" }} />
-                <h3 className="text-white text-base font-bold tracking-tight">Budgets Report</h3>
+                <h3 className="text-white text-base font-bold tracking-tight">{tr("Budgets Report", "Laporan Anggaran")}</h3>
                 <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-slate-300">
                   {tabLabel}
                 </span>
@@ -323,19 +332,23 @@ export default function HomeDashboard({
                 className="text-xs font-semibold tracking-wide transition-colors"
                 style={{ color: "var(--color-primary-light)" }}
               >
-                See all
+                {tr("See all", "Lihat semua")}
               </Link>
             </div>
 
             {tabBudgets.length === 0 ? (
               <div className="text-center py-4 text-xs text-slate-400">
-                <p>No active budgets set for {tabLabel.toLowerCase()}</p>
+                <p>
+                  {language === "id"
+                    ? `Belum ada anggaran aktif untuk ${tabLabel.toLowerCase()}`
+                    : `No active budgets set for ${tabLabel.toLowerCase()}`}
+                </p>
                 <Link
                   href="/budgets"
                   className="mt-2 inline-block hover:underline font-semibold"
                   style={{ color: "var(--color-primary-light)" }}
                 >
-                  + Create a category budget
+                  {tr("+ Create a category budget", "+ Buat anggaran kategori")}
                 </Link>
               </div>
             ) : (
@@ -378,25 +391,25 @@ export default function HomeDashboard({
       {/* ── Recent Activity ──────────────────────────────────────────────── */}
       <div className="space-y-3">
         <div className="flex items-center justify-between px-1">
-          <h3 className="text-white text-base font-bold tracking-tight">Recent Activity</h3>
+          <h3 className="text-white text-base font-bold tracking-tight">{tr("Recent Activity", "Aktivitas Terbaru")}</h3>
           <Link
             href="/transactions"
             className="text-xs font-semibold tracking-wide transition-colors"
             style={{ color: "var(--color-primary-light)" }}
           >
-            See all
+            {tr("See all", "Lihat semua")}
           </Link>
         </div>
 
         {recentTransactions.length === 0 ? (
           <div className="text-center py-8 money-card rounded-3xl bg-[#141519] border border-white/8 text-slate-500 text-sm">
-            <p>No transactions yet</p>
+            <p>{tr("No transactions yet", "Belum ada transaksi")}</p>
             <button
               onClick={openModal}
               className="mt-2 inline-flex items-center gap-1 hover:underline text-xs font-semibold cursor-pointer"
               style={{ color: "var(--color-primary-light)" }}
             >
-              <Plus className="w-3.5 h-3.5" /> Add your first transaction
+              <Plus className="w-3.5 h-3.5" /> {tr("Add your first transaction", "Tambah transaksi pertama Anda")}
             </button>
           </div>
         ) : (
@@ -419,10 +432,10 @@ export default function HomeDashboard({
                     <CategoryIcon categoryId={tx.category} subCategoryId={tx.subCategory} size="md" />
                     <div>
                       <p className="text-white font-semibold text-sm truncate max-w-[180px] transition-colors">
-                        {tx.title || getCategoryDisplayName(tx.category, tx.subCategory)}
+                        {tx.title || translateCategoryName(getCategoryDisplayName(tx.category, tx.subCategory), language)}
                       </p>
                       <p className="text-slate-400 text-xs">
-                        {new Date(tx.date).toLocaleDateString("en-GB", {
+                        {new Date(tx.date).toLocaleDateString(language === "id" ? "id-ID" : "en-GB", {
                           day: "numeric",
                           month: "short",
                         })}

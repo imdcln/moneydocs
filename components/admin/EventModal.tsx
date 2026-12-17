@@ -20,6 +20,7 @@ import { CalendarIcon, CustomDatePicker } from "@/components/ui/AppIcons";
 import { useToast } from "@/components/ui/Toast";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
+import { useLanguage } from "@/context/LanguageContext";
 
 export interface EventData {
   _id?: string;
@@ -52,6 +53,7 @@ export default function EventModal({
 }: EventModalProps) {
   const { toast } = useToast();
   const { wallets } = useWalletContext();
+  const { tr } = useLanguage();
 
   const isEditing = Boolean(eventToEdit && eventToEdit._id);
 
@@ -124,7 +126,7 @@ export default function EventModal({
 
   const handleSave = async () => {
     if (!name.trim()) {
-      toast("Please enter event name", "error");
+      toast(tr("Please enter event name", "Masukkan nama acara"), "error");
       return;
     }
 
@@ -148,14 +150,14 @@ export default function EventModal({
       });
 
       if (res.ok) {
-        toast(isEditing ? "Event updated" : "Event created", "success");
+        toast(isEditing ? tr("Event updated", "Acara diperbarui") : tr("Event created", "Acara dibuat"), "success");
         onSaved();
         onClose();
       } else {
-        toast(isEditing ? "Failed to update event" : "Failed to create event", "error");
+        toast(isEditing ? tr("Failed to update event", "Gagal memperbarui acara") : tr("Failed to create event", "Gagal membuat acara"), "error");
       }
     } catch {
-      toast("Error saving event", "error");
+      toast(tr("Error saving event", "Kesalahan saat menyimpan acara"), "error");
     } finally {
       setSaving(false);
     }
@@ -185,7 +187,7 @@ export default function EventModal({
                   <X className="w-5 h-5" />
                 </button>
                 <h2 className="text-white text-base font-bold">
-                  {isEditing ? "Edit event" : "Add event"}
+                  {isEditing ? tr("Edit event", "Ubah acara") : tr("Add event", "Tambah acara")}
                 </h2>
                 <button
                   type="button"
@@ -193,7 +195,7 @@ export default function EventModal({
                   disabled={saving}
                   className="text-white text-sm font-bold tracking-wider hover:text-[var(--color-primary-light)] active:scale-95 transition-all disabled:opacity-50 cursor-pointer"
                 >
-                  {saving ? "SAVING…" : "SAVE"}
+                  {saving ? tr("SAVING…", "MENYIMPAN…") : tr("SAVE", "SIMPAN")}
                 </button>
               </div>
 
@@ -212,7 +214,7 @@ export default function EventModal({
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Name"
+                    placeholder={tr("Name", "Nama")}
                     autoFocus
                     className="flex-1 min-w-0 bg-transparent text-2xl font-normal text-white placeholder-slate-500 outline-none"
                   />
@@ -246,7 +248,7 @@ export default function EventModal({
                     <CustomDatePicker
                       value={endingDate}
                       onChange={setEndingDate}
-                      placeholder="Ending date"
+                      placeholder={tr("Ending date", "Tanggal berakhir")}
                     />
                   </div>
                 </div>
@@ -340,12 +342,12 @@ export default function EventModal({
                         </div>
                       )}
                       <span className="text-slate-200 text-sm group-hover:text-white transition-colors">
-                        {selectedWallet?.name || "All Wallets"}
+                        {selectedWallet?.name || tr("All Wallets", "Semua Dompet")}
                       </span>
                     </div>
 
                     <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#1b1d24] border border-white/8 hover:border-white/15 transition-all text-xs font-bold text-slate-200 shadow-sm active:scale-95">
-                      <span className="truncate max-w-[120px]">{selectedWallet?.name ?? "All Wallets"}</span>
+                      <span className="truncate max-w-[120px]">{selectedWallet?.name ?? tr("All Wallets", "Semua Dompet")}</span>
                       <ChevronDown
                         className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
                           walletDropdownOpen ? "rotate-180" : ""
@@ -369,7 +371,7 @@ export default function EventModal({
                       >
                         <div className="flex items-center gap-2.5">
                           <WalletIcon className="w-4 h-4 opacity-60" />
-                          <span className="font-semibold text-sm">All Wallets</span>
+                          <span className="font-semibold text-sm">{tr("All Wallets", "Semua Dompet")}</span>
                         </div>
                         {!walletId && <Check className="w-4 h-4 text-[var(--color-primary-light)] flex-shrink-0 ml-2" />}
                       </button>
@@ -402,7 +404,7 @@ export default function EventModal({
                                 <p className="text-[11px] text-slate-400">
                                   {getCurrencyDisplayCode(w.currency)}
                                   {w.isDefault && (
-                                    <span className="ml-1.5 text-[var(--color-primary-light)] font-bold">· Default</span>
+                                    <span className="ml-1.5 text-[var(--color-primary-light)] font-bold">· {tr("Default", "Utama")}</span>
                                   )}
                                 </p>
                               </div>

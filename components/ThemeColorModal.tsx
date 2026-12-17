@@ -3,7 +3,9 @@
 import React from "react";
 import { X, Check, Palette, Sparkles, RotateCcw, Droplets } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { DEFAULT_THEME_COLOR, ThemeColorId } from "@/lib/theme";
+import { THEME_COLOR_ID } from "@/lib/i18n";
 
 interface ThemeColorModalProps {
   isOpen: boolean;
@@ -20,6 +22,7 @@ export default function ThemeColorModal({ isOpen, onClose }: ThemeColorModalProp
     toggleTranslucent,
     setTranslucent,
   } = useTheme();
+  const { tr, language } = useLanguage();
 
   if (!isOpen) return null;
 
@@ -41,14 +44,14 @@ export default function ThemeColorModal({ isOpen, onClose }: ThemeColorModalProp
             </div>
             <div>
               <h2 className="text-white font-bold text-base tracking-tight flex items-center gap-2">
-                Theme &amp; Appearance
+                {tr("Theme & Appearance", "Tema & Tampilan")}
                 <span
                   className="w-2 h-2 rounded-full animate-pulse"
                   style={{ backgroundColor: currentColor.primary }}
                 />
               </h2>
               <p className="text-slate-400 text-xs mt-0.5">
-                Customize your accent palette and surface translucency
+                {tr("Customize your accent palette and surface translucency", "Sesuaikan palet aksen dan transparansi permukaan")}
               </p>
             </div>
           </div>
@@ -64,7 +67,7 @@ export default function ThemeColorModal({ isOpen, onClose }: ThemeColorModalProp
         {/* Translucent Modifier */}
         <div className="space-y-2">
           <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block px-1">
-            Surface Style
+            {tr("Surface Style", "Gaya Permukaan")}
           </span>
           <div
             onClick={toggleTranslucent}
@@ -96,11 +99,11 @@ export default function ThemeColorModal({ isOpen, onClose }: ThemeColorModalProp
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="text-white text-sm font-bold tracking-tight">
-                    Translucent
+                    {tr("Translucent", "Transparan")}
                   </span>
                 </div>
                 <p className="text-slate-400 text-xs mt-0.5 leading-snug">
-                  Layer glass surfaces over a moving theme-tinted neon glow
+                  {tr("Layer glass surfaces over a moving theme-tinted neon glow", "Lapisi permukaan kaca di atas cahaya neon bertema")}
                 </p>
               </div>
             </div>
@@ -131,11 +134,15 @@ export default function ThemeColorModal({ isOpen, onClose }: ThemeColorModalProp
         {/* Color Options Grid */}
         <div className="space-y-2.5">
           <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block px-1">
-            Available Palettes
+            {tr("Available Palettes", "Palet Tersedia")}
           </span>
           <div className="grid grid-cols-1 gap-2.5">
             {allColors.map((color) => {
               const isSelected = colorId === color.id;
+              const localizedTheme = language === "id" ? THEME_COLOR_ID[color.id] : undefined;
+              const displayName = localizedTheme?.name ?? color.name;
+              const displayBadge = localizedTheme?.badge ?? color.badge;
+              const displayDesc = localizedTheme?.description ?? color.description;
               return (
                 <button
                   key={color.id}
@@ -169,9 +176,9 @@ export default function ThemeColorModal({ isOpen, onClose }: ThemeColorModalProp
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="text-white text-sm font-bold tracking-tight">
-                          {color.name}
+                          {displayName}
                         </span>
-                        {color.badge && (
+                        {displayBadge && (
                           <span
                             className="text-[10px] font-semibold px-2 py-0.5 rounded-full uppercase tracking-wider"
                             style={{
@@ -180,12 +187,12 @@ export default function ThemeColorModal({ isOpen, onClose }: ThemeColorModalProp
                               border: `1px solid ${color.border}`,
                             }}
                           >
-                            {color.badge}
+                            {displayBadge}
                           </span>
                         )}
                       </div>
                       <p className="text-slate-400 text-xs truncate mt-0.5">
-                        {color.description}
+                        {displayDesc}
                       </p>
                     </div>
                   </div>
@@ -216,7 +223,7 @@ export default function ThemeColorModal({ isOpen, onClose }: ThemeColorModalProp
           <div className="flex items-center justify-between text-xs text-slate-400 font-semibold relative z-10">
             <span className="flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-slate-400" />
-              Live Preview
+              {tr("Live Preview", "Pratinjau Langsung")}
             </span>
             <span
               className="inline-flex items-center gap-1 font-bold uppercase text-[10px] px-2 py-0.5 rounded-full"
@@ -245,7 +252,7 @@ export default function ThemeColorModal({ isOpen, onClose }: ThemeColorModalProp
                 boxShadow: `0 6px 18px -4px ${currentColor.glow}`,
               }}
             >
-              Primary Button
+              {tr("Primary Button", "Tombol Utama")}
             </button>
 
             <div
@@ -256,14 +263,14 @@ export default function ThemeColorModal({ isOpen, onClose }: ThemeColorModalProp
                 color: currentColor.primaryLight,
               }}
             >
-              Accent Pill
+              {tr("Accent Pill", "Pil Aksen")}
             </div>
 
             <span
               className="text-xs font-bold"
               style={{ color: currentColor.primaryLight }}
             >
-              Highlighted Text
+              {tr("Highlighted Text", "Teks Sorotan")}
             </span>
           </div>
         </div>
@@ -279,7 +286,7 @@ export default function ThemeColorModal({ isOpen, onClose }: ThemeColorModalProp
               className="flex items-center justify-center gap-1.5 px-4 py-3 rounded-2xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Reset to Default
+              {tr("Reset to Default", "Atur Ulang ke Default")}
             </button>
           )}
 
@@ -291,7 +298,7 @@ export default function ThemeColorModal({ isOpen, onClose }: ThemeColorModalProp
               boxShadow: `0 8px 20px -4px ${currentColor.glow}`,
             }}
           >
-            Apply &amp; Done
+            {tr("Apply & Done", "Terapkan & Selesai")}
           </button>
         </div>
       </div>

@@ -18,6 +18,8 @@ import {
 } from "@/lib/currency";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import CurrencyPickerModal from "@/components/admin/CurrencyPickerModal";
+import { useLanguage } from "@/context/LanguageContext";
+import { AppLanguage } from "@/lib/i18n";
 
 interface MoneyConverterCalculatorProps {
   defaultFrom?: string;
@@ -92,21 +94,23 @@ function cleanNumberInput(val: string): string {
 }
 
 /** Format timestamp like Google's currency card */
-function formatTimestamp(date: Date | null): string {
-  if (!date) return "Market rates";
+function formatTimestamp(date: Date | null, lang: AppLanguage): string {
+  const suffix = lang === "id" ? "Kurs pasar" : "Market rates";
+  if (!date) return suffix;
   try {
-    const dateStr = date.toLocaleDateString("en-US", {
+    const locale = lang === "id" ? "id-ID" : "en-US";
+    const dateStr = date.toLocaleDateString(locale, {
       month: "short",
       day: "numeric",
     });
-    const timeStr = date.toLocaleTimeString("en-US", {
+    const timeStr = date.toLocaleTimeString(locale, {
       hour: "numeric",
       minute: "2-digit",
       timeZoneName: "short",
     });
-    return `${dateStr}, ${timeStr} · Market rates`;
+    return `${dateStr}, ${timeStr} · ${suffix}`;
   } catch {
-    return "Market rates";
+    return suffix;
   }
 }
 
@@ -116,6 +120,7 @@ export default function MoneyConverterCalculator({
   userBaseCurrency,
   className = "",
 }: MoneyConverterCalculatorProps) {
+  const { language, tr } = useLanguage();
   // Normalize codes (NTD maps to TWD in SUPPORTED_CURRENCIES)
   const normInitFrom = defaultFrom === "NTD" ? "TWD" : defaultFrom;
   const normInitTo =
@@ -325,25 +330,25 @@ export default function MoneyConverterCalculator({
       <div className="flex items-start justify-between gap-3 mb-6">
         <div className="space-y-1 min-w-0 flex-1">
           <p className="text-xs sm:text-sm text-slate-400 font-medium tracking-normal truncate">
-            1 {fromMeta.name} equals
+            1 {fromMeta.name} {tr("equals", "sama dengan")}
           </p>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight break-words leading-tight">
             {formatPreciseRate(unitRateFromTo)} {toMeta.name}
           </h2>
           <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-500 pt-0.5">
-            <span className="truncate">{formatTimestamp(lastUpdated)}</span>
+            <span className="truncate">{formatTimestamp(lastUpdated, language)}</span>
             <span>·</span>
             <button
               type="button"
               onClick={handleRefresh}
               disabled={isRefreshing || loadingRates}
               className="text-slate-400 hover:text-slate-200 transition-colors inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 flex-shrink-0"
-              title="Refresh live exchange rates"
+              title={tr("Refresh live exchange rates", "Segarkan kurs langsung")}
             >
               <RefreshCw
                 className={`w-3 h-3 ${isRefreshing ? "animate-spin text-emerald-400" : ""}`}
               />
-              <span>Refresh</span>
+              <span>{tr("Refresh", "Segarkan")}</span>
             </button>
           </div>
         </div>
@@ -356,7 +361,7 @@ export default function MoneyConverterCalculator({
           animate={{ rotate: swapDegree }}
           transition={{ type: "spring", stiffness: 350, damping: 20 }}
           className="w-10 h-10 rounded-full bg-white/5 hover:bg-white/10 active:bg-white/15 border border-white/10 flex items-center justify-center text-slate-300 hover:text-white transition-all shadow-md flex-shrink-0 cursor-pointer group mt-1"
-          title="Swap currencies"
+          title={tr("Swap currencies", "Tukar mata uang")}
         >
           <ArrowUpDown className="w-4 h-4 text-emerald-400 group-hover:scale-110 transition-transform" />
         </motion.button>
@@ -446,17 +451,17 @@ export default function MoneyConverterCalculator({
           onClick={handleCopyResult}
           disabled={!displayToVal && !displayFromVal}
           className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 active:scale-95 text-slate-300 hover:text-white transition-all text-xs cursor-pointer disabled:opacity-40 disabled:pointer-events-none flex-shrink-0"
-          title="Copy converted result"
+          title={tr("Copy converted result", "Salin hasil konversi")}
         >
           {copied ? (
             <>
               <Check className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="text-emerald-400 font-medium">Copied</span>
+              <span className="text-emerald-400 font-medium">{tr("Copied", "Disalin")}</span>
             </>
           ) : (
             <>
               <Copy className="w-3.5 h-3.5" />
-              <span>Copy</span>
+              <span>{tr("Copy", "Salin")}</span>
             </>
           )}
         </button>
@@ -497,11 +502,15 @@ export default function MoneyConverterCalculator({
         onClose={() => setIsPickerOpen(false)}
         selectedCurrency={pickerTarget === "from" ? fromCurrency : toCurrency}
         onSelect={handleSelectCurrency}
-        title={pickerTarget === "from" ? "Select Source Currency" : "Select Target Currency"}
+        title={
+          pickerTarget === "from"
+            ? tr("Select Source Currency", "Pilih Mata Uang Sumber")
+            : tr("Select Target Currency", "Pilih Mata Uang Tujuan")
+        }
         description={
           pickerTarget === "from"
-            ? "Choose the currency you want to convert from"
-            : "Choose the target conversion currency"
+            ? tr("Choose the currency you want to convert from", "Pilih mata uang asal konversi")
+            : tr("Choose the target conversion currency", "Pilih mata uang tujuan konversi")
         }
       />
     </div>

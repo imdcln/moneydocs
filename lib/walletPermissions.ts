@@ -187,7 +187,7 @@ export function getUserWalletPermissions(
   }
 
   const member = (wallet.sharedWith || []).find(
-    (m) => m.email.toLowerCase() === userEmail.toLowerCase()
+    (m) => m?.email && m.email.toLowerCase() === userEmail.toLowerCase()
   );
 
   if (!member) {

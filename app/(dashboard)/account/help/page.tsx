@@ -12,11 +12,13 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
+import { useLanguage } from "@/context/LanguageContext";
 import PageLoading from "@/components/ui/PageLoading";
 import { useState, useEffect } from "react";
 
 export default function HelpPage() {
   const { currentColor, isThemeLoaded } = useTheme();
+  const { tr } = useLanguage();
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
 
@@ -31,11 +33,11 @@ export default function HelpPage() {
         <Link
           href="/account"
           className="w-9 h-9 rounded-full bg-white/5 flex items-center justify-center text-slate-300 hover:text-white transition-colors"
-          title="Back to Account"
+          title={tr("Back to Account", "Kembali ke Akun")}
         >
           <ArrowLeft className="w-5 h-5" />
         </Link>
-        <h1 className="text-white text-lg font-bold tracking-tight">Help</h1>
+        <h1 className="text-white text-lg font-bold tracking-tight">{tr("Help", "Bantuan")}</h1>
         <div className="w-9" />
       </div>
 
@@ -44,13 +46,16 @@ export default function HelpPage() {
         <div className="relative z-10 space-y-1.5">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-[11px] font-semibold text-slate-300">
             <Sparkles className="w-3 h-3 text-amber-400" />
-            <span>Support &amp; Community</span>
+            <span>{tr("Support & Community", "Dukungan & Komunitas")}</span>
           </div>
           <h2 className="text-white font-extrabold text-lg tracking-tight">
-            How can we help you?
+            {tr("How can we help you?", "Ada yang bisa kami bantu?")}
           </h2>
           <p className="text-slate-400 text-xs leading-relaxed max-w-sm">
-            Need assistance, discovered a bug, or want to explore developer works? Select an option below.
+            {tr(
+              "Need assistance, discovered a bug, or want to explore developer works? Select an option below.",
+              "Butuh bantuan, menemukan bug, atau ingin melihat karya pengembang? Pilih opsi di bawah."
+            )}
           </p>
         </div>
 
@@ -81,10 +86,10 @@ export default function HelpPage() {
             </div>
             <div>
               <p className="text-white font-semibold text-sm group-hover:text-[var(--color-primary-light)] transition-colors">
-                Get support
+                {tr("Get support", "Dapatkan dukungan")}
               </p>
               <p className="text-slate-400 text-xs mt-0.5">
-                Report an issue, request features &amp; view tickets
+                {tr("Report an issue, request features & view tickets", "Laporkan masalah, minta fitur & lihat tiket")}
               </p>
             </div>
           </div>
@@ -105,14 +110,14 @@ export default function HelpPage() {
             <div>
               <div className="flex items-center gap-2">
                 <p className="text-white font-semibold text-sm group-hover:text-indigo-300 transition-colors">
-                  Developer page
+                  {tr("Developer page", "Halaman pengembang")}
                 </p>
                 <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 border border-indigo-500/20">
-                  Portfolio
+                  {tr("Portfolio", "Portofolio")}
                 </span>
               </div>
               <p className="text-slate-400 text-xs mt-0.5">
-                Visit developer's personal information
+                {tr("Visit developer's personal information", "Kunjungi informasi pribadi pengembang")}
               </p>
             </div>
           </div>
@@ -125,11 +130,11 @@ export default function HelpPage() {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-slate-400 text-xs font-semibold">
             <Mail className="w-4 h-4 text-emerald-400" />
-            <span>Direct Developer Email</span>
+            <span>{tr("Direct Developer Email", "Email Langsung Pengembang")}</span>
           </div>
           <div className="flex items-center gap-1 text-[11px] text-emerald-400">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Official</span>
+            <span>{tr("Official", "Resmi")}</span>
           </div>
         </div>
 
@@ -139,14 +144,14 @@ export default function HelpPage() {
               declane.docs@gmail.com
             </p>
             <p className="text-slate-500 text-[11px]">
-              Response within 24–48 hours
+              {tr("Response within 24–48 hours", "Balasan dalam 24–48 jam")}
             </p>
           </div>
           <a
             href="mailto:declane.docs@gmail.com?subject=Money%20Docs%20Help%20Inquiry"
             className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white transition-colors shrink-0"
           >
-            Send Mail
+            {tr("Send Mail", "Kirim Email")}
           </a>
         </div>
       </div>
