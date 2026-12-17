@@ -4,6 +4,8 @@ import { useState } from "react";
 import { ArrowLeft, Search, X, Check } from "lucide-react";
 import { CATEGORIES_TREE } from "@/lib/categories";
 import CategoryIcon, { AllCategoriesGlobeGraphic } from "@/components/ui/CategoryIcon";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateCategoryName } from "@/lib/i18n";
 
 /**
  * Each selected category key is one of:
@@ -27,6 +29,7 @@ export default function SelectCategoryModal({
   selectedCategories,
   onSelect,
 }: SelectCategoryModalProps) {
+  const { language, tr } = useLanguage();
   const [search, setSearch] = useState("");
   const [showSearchInput, setShowSearchInput] = useState(false);
 
@@ -137,7 +140,7 @@ export default function SelectCategoryModal({
           >
             <ArrowLeft className="w-5 h-5 stroke-[2.2]" />
           </button>
-          <h2 className="text-lg font-bold text-white tracking-tight">Select categories</h2>
+          <h2 className="text-lg font-bold text-white tracking-tight">{tr("Select categories", "Pilih kategori")}</h2>
         </div>
 
         <div className="flex items-center gap-3">
@@ -154,7 +157,7 @@ export default function SelectCategoryModal({
             className="font-bold text-sm tracking-wider uppercase px-2 py-1 rounded cursor-pointer transition-colors"
             style={{ color: "var(--color-primary-light)" }}
           >
-            DONE{selectedCount > 0 && ` (${selectedCount})`}
+            {tr("DONE", "SELESAI")}{selectedCount > 0 && ` (${selectedCount})`}
           </button>
         </div>
       </div>
@@ -165,7 +168,7 @@ export default function SelectCategoryModal({
           <Search className="w-4 h-4 text-slate-500" />
           <input
             type="text"
-            placeholder="Search category or subcategory..."
+            placeholder={tr("Search category or subcategory...", "Cari kategori atau subkategori...")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             autoFocus
@@ -189,7 +192,7 @@ export default function SelectCategoryModal({
           <div className="flex items-center gap-3.5">
             <AllCategoriesGlobeGraphic size={36} />
             <span className="text-white text-base font-bold tracking-tight">
-              All Categories
+              {tr("All Categories", "Semua Kategori")}
             </span>
           </div>
 
@@ -211,16 +214,21 @@ export default function SelectCategoryModal({
         {/* Section Header: EXPENSE */}
         <div>
           <span className="text-xs font-bold text-slate-500 tracking-wider uppercase block mb-3 px-1">
-            EXPENSE
+            {tr("EXPENSE", "PENGELUARAN")}
           </span>
 
           <div className="space-y-4">
             {expenseParents
               .filter((p) => {
                 if (!search) return true;
-                const matchParent = p.name.toLowerCase().includes(search.toLowerCase());
-                const matchChild = p.children.some((c) =>
-                  c.name.toLowerCase().includes(search.toLowerCase())
+                const q = search.toLowerCase();
+                const matchParent =
+                  p.name.toLowerCase().includes(q) ||
+                  translateCategoryName(p.name, language).toLowerCase().includes(q);
+                const matchChild = p.children.some(
+                  (c) =>
+                    c.name.toLowerCase().includes(q) ||
+                    translateCategoryName(c.name, language).toLowerCase().includes(q)
                 );
                 return matchParent || matchChild;
               })
@@ -245,7 +253,7 @@ export default function SelectCategoryModal({
                       <div className="flex items-center gap-3.5">
                         <CategoryIcon categoryId={parent.id} size="sm" />
                         <span className="text-white text-sm font-semibold tracking-wide">
-                          {parent.name}
+                          {translateCategoryName(parent.name, language)}
                         </span>
                       </div>
 
@@ -301,7 +309,7 @@ export default function SelectCategoryModal({
                                     size="sm"
                                   />
                                   <span className="text-slate-200 text-sm font-normal">
-                                    {child.name}
+                                    {translateCategoryName(child.name, language)}
                                   </span>
                                 </div>
 

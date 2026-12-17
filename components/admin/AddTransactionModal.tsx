@@ -40,12 +40,15 @@ import { useWalletContext } from "@/hooks/useWalletContext";
 import { useToast } from "@/components/ui/Toast";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import { CalendarIcon, CustomDatePicker } from "@/components/ui/AppIcons";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateCategoryName } from "@/lib/i18n";
 
 type TabType = "EXPENSE" | "INCOME" | "DEBT" | "RECEIVABLE";
 
 export default function AddTransactionModal() {
   const router = useRouter();
   const { toast } = useToast();
+  const { language, tr } = useLanguage();
   const { isOpen, closeModal } = useAdminModal();
   const [activeTab, setActiveTab] = useState<TabType>("EXPENSE");
 
@@ -440,7 +443,7 @@ export default function AddTransactionModal() {
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      if (file.size > 4 * 1024 * 1024) { setError("Image size should be less than 4MB"); return; }
+      if (file.size > 4 * 1024 * 1024) { setError(tr("Image size should be less than 4MB", "Ukuran gambar harus kurang dari 4MB")); return; }
       const reader = new FileReader();
       reader.onload = (ev) => { setReceiptUrl(ev.target?.result as string); };
       reader.readAsDataURL(file);
@@ -477,12 +480,12 @@ export default function AddTransactionModal() {
     if (isSplitMode) {
       const invalid = splitItems.find((i) => !i.title.trim() || !(parseFloat(i.amount) > 0) || !i.category);
       if (invalid || splitItems.length === 0) {
-        setError("All items need a name, amount > 0, and a category.");
+        setError(tr("All items need a name, amount > 0, and a category.", "Semua item memerlukan nama, jumlah > 0, dan kategori."));
         return;
       }
       const computedTotal = splitItems.reduce((s, i) => s + (parseFloat(i.amount) || 0), 0);
       if (computedTotal <= 0) {
-        setError("Total must be greater than zero.");
+        setError(tr("Total must be greater than zero.", "Total harus lebih besar dari nol."));
         return;
       }
 
@@ -516,7 +519,7 @@ export default function AddTransactionModal() {
         });
         if (!res.ok) {
           const err = await res.json();
-          setError(err.error ?? "Failed to save transactions.");
+          setError(err.error ?? tr("Failed to save transactions.", "Gagal menyimpan transaksi."));
           setSaving(false);
           return;
         }
@@ -524,9 +527,9 @@ export default function AddTransactionModal() {
         refreshWallets();
         if (typeof window !== "undefined") window.dispatchEvent(new Event("transaction-added"));
         router.refresh();
-        toast("Transactions added — balances & budgets updated", "success");
+        toast(tr("Transactions added — balances & budgets updated", "Transaksi ditambahkan — saldo & anggaran diperbarui"), "success");
       } catch {
-        setError("Network error. Please try again.");
+        setError(tr("Network error. Please try again.", "Kesalahan jaringan. Silakan coba lagi."));
       } finally {
         setSaving(false);
       }
@@ -574,13 +577,13 @@ export default function AddTransactionModal() {
       const res = await fetch("/api/finance/transactions", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
       });
-      if (!res.ok) { const err = await res.json(); setError(err.error ?? "Failed to save transaction."); setSaving(false); return; }
+      if (!res.ok) { const err = await res.json(); setError(err.error ?? tr("Failed to save transaction.", "Gagal menyimpan transaksi.")); setSaving(false); return; }
       handleClose();
       refreshWallets();
       if (typeof window !== "undefined") window.dispatchEvent(new Event("transaction-added"));
       router.refresh();
-      toast("Transaction added — balances & budgets updated", "success");
-    } catch { setError("Network error. Please try again."); }
+      toast(tr("Transaction added — balances & budgets updated", "Transaksi ditambahkan — saldo & anggaran diperbarui"), "success");
+    } catch { setError(tr("Network error. Please try again.", "Kesalahan jaringan. Silakan coba lagi.")); }
     finally { setSaving(false); }
   };
 
@@ -614,7 +617,7 @@ export default function AddTransactionModal() {
     return parts.join(".");
   };
 
-  const formattedDateString = selectedDate.toLocaleDateString("en-GB", {
+  const formattedDateString = selectedDate.toLocaleDateString(language === "id" ? "id-ID" : "en-GB", {
     weekday: "long", day: "2-digit", month: "2-digit", year: "numeric",
   });
 
@@ -648,7 +651,7 @@ export default function AddTransactionModal() {
               <button onClick={handleClose} className="w-9 h-9 rounded-full bg-white/5 flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 transition-colors" aria-label="Close">
                 <X className="w-5 h-5" />
               </button>
-              <h2 className="text-white font-bold text-lg">Add transaction</h2>
+              <h2 className="text-white font-bold text-lg">{tr("Add transaction", "Tambah transaksi")}</h2>
               <div className="w-9" />
             </div>
 
@@ -658,12 +661,12 @@ export default function AddTransactionModal() {
                   const isActive = activeTab === tab;
                   const label =
                     tab === "EXPENSE"
-                      ? "Expense"
+                      ? tr("Expense", "Pengeluaran")
                       : tab === "INCOME"
-                      ? "Income"
+                      ? tr("Income", "Pemasukan")
                       : tab === "DEBT"
-                      ? "Debt/Loan"
-                      : "Receivable";
+                      ? tr("Debt/Loan", "Utang/Pinjaman")
+                      : tr("Receivable", "Piutang");
                   return (
                     <button
                       key={tab}
@@ -690,13 +693,28 @@ export default function AddTransactionModal() {
                 const fullText =
                   activeTab === "RECEIVABLE"
                     ? isClaimableCategory(category, subCategory)
-                      ? "Claimable: pending money owed to you (e.g. salary, refund). No wallet change now; adds to your wallet when claimed."
-                      : "Lent: money you lent to someone. Deducts from your wallet now; adds back automatically when collected."
+                      ? tr(
+                          "Claimable: pending money owed to you (e.g. salary, refund). No wallet change now; adds to your wallet when claimed.",
+                          "Dapat Diklaim: uang tertunda yang menjadi hak Anda (mis. gaji, pengembalian). Saldo dompet belum berubah sekarang; bertambah saat diklaim."
+                        )
+                      : tr(
+                          "Lent: money you lent to someone. Deducts from your wallet now; adds back automatically when collected.",
+                          "Dipinjamkan: uang yang Anda pinjamkan ke orang lain. Mengurangi dompet sekarang; bertambah otomatis saat ditagih."
+                        )
                     : isLoanCategory(category, subCategory)
-                    ? "Loan: money borrowed from someone else. Adds to your wallet now; deducts when you Return Loan."
+                    ? tr(
+                        "Loan: money borrowed from someone else. Adds to your wallet now; deducts when you Return Loan.",
+                        "Pinjaman: uang yang Anda pinjam dari orang lain. Menambah dompet sekarang; berkurang saat Anda Mengembalikan Pinjaman."
+                      )
                     : isDebtCategory(category, subCategory)
-                    ? "Debt: money you owe to someone. No wallet change now; deducts when you Pay Debt."
-                    : "Debt/Loan: money you owe (Debt) or borrowed (Loan). Choose a sub-category to see how it affects your wallet.";
+                    ? tr(
+                        "Debt: money you owe to someone. No wallet change now; deducts when you Pay Debt.",
+                        "Utang: uang yang harus Anda bayar ke orang lain. Dompet belum berubah sekarang; berkurang saat Anda Membayar Utang."
+                      )
+                    : tr(
+                        "Debt/Loan: money you owe (Debt) or borrowed (Loan). Choose a sub-category to see how it affects your wallet.",
+                        "Utang/Pinjaman: uang yang Anda hutang (Utang) atau pinjam (Pinjaman). Pilih sub-kategori untuk melihat pengaruhnya ke dompet."
+                      );
                 return (
                   <div className="relative px-1">
                     <p className={`text-[11px] text-slate-400 leading-relaxed ${isTabDescExpanded ? "whitespace-normal" : "overflow-hidden whitespace-nowrap"}`}>
@@ -723,7 +741,7 @@ export default function AddTransactionModal() {
               <div className="flex items-center justify-between py-2 border-b border-white/6">
                 <div className="flex items-center gap-3">
                   <WalletTypeIcon type={selectedWallet?.type} size="md" />
-                  <span className="text-white font-medium text-sm">{selectedWallet?.name || "Cash"}</span>
+                  <span className="text-white font-medium text-sm">{selectedWallet?.name || tr("Cash", "Tunai")}</span>
                 </div>
                 <div className="relative" ref={walletDropdownRef}>
                   <button
@@ -731,7 +749,7 @@ export default function AddTransactionModal() {
                     onClick={() => setIsWalletDropdownOpen((v) => !v)}
                     className="flex items-center gap-1.5 bg-[#1d1f25] border border-white/8 hover:border-white/15 rounded-xl px-2.5 py-1.5 transition-colors cursor-pointer"
                   >
-                    <span className="text-xs font-semibold text-slate-300">{selectedWallet?.name ?? "Select"}</span>
+                    <span className="text-xs font-semibold text-slate-300">{selectedWallet?.name ?? tr("Select", "Pilih")}</span>
                     <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${isWalletDropdownOpen ? "rotate-180" : ""}`} />
                   </button>
 
@@ -739,7 +757,7 @@ export default function AddTransactionModal() {
                     <div className="absolute right-0 top-[calc(100%+8px)] z-[85] w-64 glass-popup bg-[#1a1c23] border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-fade-in">
                       <div className="max-h-64 overflow-y-auto">
                         {creatableWallets.length === 0 ? (
-                          <p className="p-4 text-xs text-slate-400 text-center">No wallets available with create permission</p>
+                          <p className="p-4 text-xs text-slate-400 text-center">{tr("No wallets available with create permission", "Tidak ada dompet dengan izin buat transaksi")}</p>
                         ) : creatableWallets.map((w) => {
                           const isActive = walletId === w._id;
                           const meta = CURRENCY_INFO[w.currency as SupportedCurrency];
@@ -768,7 +786,7 @@ export default function AddTransactionModal() {
                                   <p className="text-[11px] text-slate-400">
                                     {getCurrencyDisplayCode(w.currency)}
                                     {w.isDefault && (
-                                      <span className="ml-1.5 text-[var(--color-primary-light)] font-bold">· Default</span>
+                                      <span className="ml-1.5 text-[var(--color-primary-light)] font-bold">· {tr("Default", "Utama")}</span>
                                     )}
                                   </p>
                                 </div>
@@ -836,7 +854,7 @@ export default function AddTransactionModal() {
                         {splitItems.reduce((s, i) => s + (parseFloat(i.amount) || 0), 0)
                           .toLocaleString(undefined, { maximumFractionDigits: 2 })}
                       </p>
-                      <p className="mt-1 text-[10px] text-slate-500 pl-0.5">Total · auto-calculated from items below</p>
+                      <p className="mt-1 text-[10px] text-slate-500 pl-0.5">{tr("Total · auto-calculated from items below", "Total · dihitung otomatis dari item di bawah")}</p>
                     </div>
                   </div>
                 </div>
@@ -927,12 +945,12 @@ export default function AddTransactionModal() {
                 </div>
                 {showConversionPreview && (
                   <p className="mt-1.5 text-xs text-slate-400 pl-1 flex items-center gap-1">
-                    <span className="text-slate-500">approx.</span>
+                    <span className="text-slate-500">{tr("approx.", "sekitar")}</span>
                     <span className="font-semibold text-slate-300">{formatMoney(convertedPreview, walletCurrency)}</span>
-                    <span className="text-slate-500 flex items-center gap-1">in wallet (<CurrencyFlag flag={walletCurrencyInfo?.flag ?? ""} code={walletCurrency} className="text-xs" /> {walletCurrency})</span>
+                    <span className="text-slate-500 flex items-center gap-1">{tr("in wallet", "di dompet")} (<CurrencyFlag flag={walletCurrencyInfo?.flag ?? ""} code={walletCurrency} className="text-xs" /> {walletCurrency})</span>
                   </p>
                 )}
-                {!isKeypadOpen && <p className="mt-1 text-[10px] text-slate-600 pl-1">Tap to enter amount</p>}
+                {!isKeypadOpen && <p className="mt-1 text-[10px] text-slate-600 pl-1">{tr("Tap to enter amount", "Ketuk untuk memasukkan jumlah")}</p>}
               </div>
               )}
 
@@ -980,19 +998,19 @@ export default function AddTransactionModal() {
                             : "text-slate-400"
                         }`}
                       >
-                        {category ? getCategoryDisplayName(category, subCategory) : "Select category"}
+                        {category ? translateCategoryName(getCategoryDisplayName(category, subCategory), language) : tr("Select category", "Pilih kategori")}
                       </span>
                       {autoAppliedInfo && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--color-primary-subtle)] text-[var(--color-primary-light)] border border-[var(--color-primary-border)] text-[10px] font-bold animate-fade-in">
                           <Sparkles className="w-2.5 h-2.5" />
-                          Auto-applied ({autoAppliedInfo.count}x)
+                          {tr("Auto-applied", "Otomatis")} ({autoAppliedInfo.count}x)
                           {autoAppliedInfo.description && (
                             <span className="opacity-80">· &ldquo;{autoAppliedInfo.description}&rdquo;</span>
                           )}
                         </span>
                       )}
                     </div>
-                    {subCategory && <p className="text-xs text-slate-400">{getCategoryDisplayName(category)}</p>}
+                    {subCategory && <p className="text-xs text-slate-400">{translateCategoryName(getCategoryDisplayName(category), language)}</p>}
                   </div>
                 </div>
                 <ChevronRight
@@ -1012,7 +1030,7 @@ export default function AddTransactionModal() {
                   </div>
                   <input
                     type="text"
-                    placeholder="Write description"
+                    placeholder={tr("Write description", "Tulis deskripsi")}
                     value={description}
                     onFocus={() => {
                       setIsKeypadOpen(false);
@@ -1056,9 +1074,9 @@ export default function AddTransactionModal() {
                         <div className="flex items-center justify-between px-1">
                           <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1.5">
                             <Sparkles className="w-3 h-3 text-[var(--color-primary-light)]" />
-                            Previous descriptions
+                            {tr("Previous descriptions", "Deskripsi sebelumnya")}
                           </span>
-                          <span className="text-[10px] text-slate-500">Tap to select</span>
+                          <span className="text-[10px] text-slate-500">{tr("Tap to select", "Ketuk untuk memilih")}</span>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                           {visibleDescriptions.map((desc) => (
@@ -1088,8 +1106,8 @@ export default function AddTransactionModal() {
                               className="px-3 py-1.5 rounded-xl text-xs font-semibold transition-all text-[var(--color-primary-light)] bg-[var(--color-primary-subtle)] border border-[var(--color-primary-border)] hover:brightness-110"
                             >
                               {showAllDescriptions
-                                ? "Show less"
-                                : `+${filteredDescriptions.length - DESC_COLLAPSED_LIMIT} more`}
+                                ? tr("Show less", "Tampilkan lebih sedikit")
+                                : `+${filteredDescriptions.length - DESC_COLLAPSED_LIMIT} ${tr("more", "lainnya")}`}
                             </button>
                           )}
                         </div>
@@ -1107,11 +1125,11 @@ export default function AddTransactionModal() {
                   <div className="space-y-3 p-3.5 rounded-2xl bg-cyan-500/5 border border-cyan-500/20">
                     <div>
                       <label className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300/80 block mb-1">
-                        {isClaimable ? "Payer / Source" : "Borrower / Person"}
+                        {isClaimable ? tr("Payer / Source", "Pembayar / Sumber") : tr("Borrower / Person", "Peminjam / Orang")}
                       </label>
                       <input
                         type="text"
-                        placeholder={isClaimable ? "From whom? (e.g. Company, Client)" : "Who owes you? (e.g. Alex, Sarah)"}
+                        placeholder={isClaimable ? tr("From whom? (e.g. Company, Client)", "Dari siapa? (mis. Perusahaan, Klien)") : tr("Who owes you? (e.g. Alex, Sarah)", "Siapa yang berutang? (mis. Budi, Sari)")}
                         value={debtParty}
                         onFocus={() => setIsKeypadOpen(false)}
                         enterKeyHint="done"
@@ -1126,12 +1144,12 @@ export default function AddTransactionModal() {
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] text-slate-400 block mb-1">Due Date (optional)</label>
+                      <label className="text-[10px] text-slate-400 block mb-1">{tr("Due Date (optional)", "Jatuh Tempo (opsional)")}</label>
                       <div className="w-full bg-[#1a1c22] border border-white/8 rounded-xl px-2 py-1.5">
                         <CustomDatePicker
                           value={debtDueDate}
                           onChange={setDebtDueDate}
-                          placeholder="Select due date"
+                          placeholder={tr("Select due date", "Pilih tanggal jatuh tempo")}
                         />
                       </div>
                     </div>
@@ -1155,7 +1173,7 @@ export default function AddTransactionModal() {
                     }`}
                   >
                     <Receipt className="w-3.5 h-3.5" />
-                    {isSplitMode ? "✓ Split receipt — tap to disable" : "Split receipt"}
+                    {isSplitMode ? tr("✓ Split receipt — tap to disable", "✓ Pisah struk — ketuk untuk nonaktifkan") : tr("Split receipt", "Pisah struk")}
                   </button>
 
                   {/* Multi-item panel */}
@@ -1197,7 +1215,7 @@ export default function AddTransactionModal() {
               <div className="pt-1 text-center">
                 <button type="button" onClick={() => setShowMoreDetails((prev) => !prev)}
                   className="text-xs font-bold tracking-wider text-[var(--color-primary-light)] hover:text-white transition-colors uppercase">
-                  {showMoreDetails ? "Hide Details" : "Add More Details"}
+                  {showMoreDetails ? tr("Hide Details", "Sembunyikan Detail") : tr("Add More Details", "Tambah Detail Lainnya")}
                 </button>
               </div>
 
@@ -1230,7 +1248,7 @@ export default function AddTransactionModal() {
                               ))}
                             </div>
                           ) : (
-                            <span className="text-slate-400 text-sm">With</span>
+                            <span className="text-slate-400 text-sm">{tr("With", "Bersama")}</span>
                           )}
                         </div>
                       </div>
@@ -1263,7 +1281,7 @@ export default function AddTransactionModal() {
                               )}
                             </span>
                           ) : (
-                            <span className="text-slate-400 text-sm">Select event</span>
+                            <span className="text-slate-400 text-sm">{tr("Select event", "Pilih acara")}</span>
                           )}
                         </div>
                       </div>
@@ -1272,27 +1290,27 @@ export default function AddTransactionModal() {
                   </div>
 
 
-                  <input type="text" placeholder="Tags (comma separated, e.g. dinner, friends, weekend)" value={tags}
+                  <input type="text" placeholder={tr("Tags (comma separated, e.g. dinner, friends, weekend)", "Tag (pisahkan dengan koma, mis. makan malam, teman)")} value={tags}
                     onFocus={() => setIsKeypadOpen(false)} enterKeyHint="done" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }} onChange={(e) => setTags(e.target.value)}
                     className="w-full bg-[#1a1c22] border border-white/8 rounded-2xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-[var(--color-primary)]/40" />
                   {activeTab === "DEBT" && (
                     <div className="space-y-2 p-3 rounded-2xl bg-amber-500/5 border border-amber-500/20">
-                      <input type="text" placeholder="Party involved (Lender or Borrower name)" value={debtParty}
+                      <input type="text" placeholder={tr("Party involved (Lender or Borrower name)", "Pihak terkait (nama Pemberi Pinjaman / Peminjam)")} value={debtParty}
                         onFocus={() => setIsKeypadOpen(false)} enterKeyHint="done" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }} onChange={(e) => setDebtParty(e.target.value)}
                         className="w-full bg-[#1a1c22] border border-white/8 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none" />
                       <div className="flex gap-2">
                         <div className="flex-1">
-                          <label className="text-[10px] text-slate-400 block mb-1">Due Date</label>
+                          <label className="text-[10px] text-slate-400 block mb-1">{tr("Due Date", "Jatuh Tempo")}</label>
                           <div className="w-full bg-[#1a1c22] border border-white/8 rounded-xl px-2 py-1.5">
                             <CustomDatePicker
                               value={debtDueDate}
                               onChange={setDebtDueDate}
-                              placeholder="Due date"
+                              placeholder={tr("Due date", "Jatuh tempo")}
                             />
                           </div>
                         </div>
                         <div className="flex-1">
-                          <label className="text-[10px] text-slate-400 block mb-1">Interest %</label>
+                          <label className="text-[10px] text-slate-400 block mb-1">{tr("Interest %", "Bunga %")}</label>
                           <input type="number" placeholder="0" value={debtInterestRate} onFocus={() => setIsKeypadOpen(false)} enterKeyHint="done" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }} onChange={(e) => setDebtInterestRate(e.target.value)}
                             className="w-full bg-[#1a1c22] border border-white/8 rounded-xl px-2 py-1.5 text-xs text-white outline-none" />
                         </div>
@@ -1321,7 +1339,7 @@ export default function AddTransactionModal() {
                 disabled={saving}
                 className="flex-1 py-3.5 rounded-full bg-[#26282f] hover:bg-[#32353e] active:bg-[#1f2026] text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] disabled:opacity-50 text-center cursor-pointer"
               >
-                {saving ? "Saving..." : "Save"}
+                {saving ? tr("Saving...", "Menyimpan...") : tr("Save", "Simpan")}
               </button>
               <button
                 type="button"
@@ -1329,7 +1347,7 @@ export default function AddTransactionModal() {
                 onClick={() => fileInputRef.current?.click()}
                 className="w-12 h-12 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white flex items-center justify-center shadow-lg active:scale-95 transition-all flex-shrink-0 cursor-pointer"
                 style={{ boxShadow: "0 6px 16px var(--color-primary-glow)" }}
-                title="Attach photo / receipt"
+                title={tr("Attach photo / receipt", "Lampirkan foto / struk")}
               >
                 <ImageIcon className="w-5 h-5 stroke-[2.2]" />
               </button>
@@ -1340,7 +1358,7 @@ export default function AddTransactionModal() {
           <CustomKeypadDrawer
             isOpen={isKeypadOpen}
             onClose={() => setIsKeypadOpen(false)}
-            title="Amount"
+            title={tr("Amount", "Jumlah")}
             currencyCode={currency}
             displayValue={formatDisplayAmount(rawAmount)}
             value={rawAmount}
@@ -1354,14 +1372,14 @@ export default function AddTransactionModal() {
                   <div className="flex items-center gap-2 min-w-0">
                     <Sparkles className="w-3.5 h-3.5 flex-shrink-0 animate-pulse" />
                     <span className="truncate">
-                      Auto-applied: <strong className="font-bold">{getCategoryDisplayName(autoAppliedInfo.category, autoAppliedInfo.subCategory)}</strong>
+                      {tr("Auto-applied:", "Otomatis:")} <strong className="font-bold">{translateCategoryName(getCategoryDisplayName(autoAppliedInfo.category, autoAppliedInfo.subCategory), language)}</strong>
                       {autoAppliedInfo.description && (
                         <span className="opacity-90 font-normal"> · &ldquo;{autoAppliedInfo.description}&rdquo;</span>
                       )}
                     </span>
                   </div>
                   <span className="text-[10px] opacity-80 flex-shrink-0 ml-2 font-semibold">
-                    {autoAppliedInfo.count} frequent txs
+                    {autoAppliedInfo.count} {tr("frequent txs", "trx sering")}
                   </span>
                 </div>
               ) : undefined
@@ -1374,14 +1392,14 @@ export default function AddTransactionModal() {
                   disabled={saving}
                   className="flex-1 py-3.5 rounded-full bg-[#26282f] hover:bg-[#32353e] active:bg-[#1f2026] text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] disabled:opacity-50 text-center cursor-pointer"
                 >
-                  {saving ? "Saving..." : "Save"}
+                  {saving ? tr("Saving...", "Menyimpan...") : tr("Save", "Simpan")}
                 </button>
                 <button
                   type="button"
                   onClick={() => { setIsKeypadOpen(false); fileInputRef.current?.click(); }}
                   className="w-12 h-12 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white flex items-center justify-center shadow-lg active:scale-95 transition-all flex-shrink-0 cursor-pointer"
                   style={{ boxShadow: "0 6px 16px var(--color-primary-glow)" }}
-                  title="Attach photo / receipt"
+                  title={tr("Attach photo / receipt", "Lampirkan foto / struk")}
                 >
                   <ImageIcon className="w-5 h-5 stroke-[2.2]" />
                 </button>

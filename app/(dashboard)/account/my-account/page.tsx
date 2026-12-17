@@ -28,6 +28,7 @@ import { useToast } from "@/components/ui/Toast";
 import ThemeColorModal from "@/components/ThemeColorModal";
 import ProfileColorModal, { getProfilePresetByGradient } from "@/components/admin/ProfileColorModal";
 import { useTheme } from "@/context/ThemeContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { GoogleIcon } from "@/components/ui/AppIcons";
 import PageLoading from "@/components/ui/PageLoading";
 import { getClientDeviceId } from "@/lib/clientDevice";
@@ -136,6 +137,7 @@ function OtpBoxes({ value, onChange, disabled, accentColor, accentBorder, accent
 export default function MyAccountPage() {
   const router = useRouter();
   const { toast } = useToast();
+  const { tr } = useLanguage();
   const [userName, setUserName] = useState("Declane");
   const [userEmail, setUserEmail] = useState("declanecun@gmail.com");
   const [profileColor, setProfileColor] = useState("from-pink-500 to-rose-400");
@@ -582,7 +584,7 @@ export default function MyAccountPage() {
           >
             <ArrowLeft className="w-5 h-5" />
           </Link>
-          <h1 className="text-white text-lg font-bold">My Account</h1>
+          <h1 className="text-white text-lg font-bold">{tr("My Account", "Akun Saya")}</h1>
           <div className="w-9" />
         </div>
 
@@ -594,7 +596,7 @@ export default function MyAccountPage() {
               type="button"
               onClick={() => setShowProfileColorModal(true)}
               className="relative group cursor-pointer focus:outline-none"
-              title="Click to customize profile avatar & picture"
+              title={tr("Click to customize profile avatar & picture", "Klik untuk mengubah avatar & foto profil")}
             >
               <div
                 className={`w-22 h-22 rounded-full bg-gradient-to-tr ${profileColor} flex items-center justify-center text-white text-4xl font-extrabold shadow-xl transition-all duration-300 group-hover:scale-105 group-active:scale-95 overflow-hidden ${
@@ -634,7 +636,7 @@ export default function MyAccountPage() {
             {/* Decorative Ribbon Wings */}
             <div className="absolute -bottom-1 w-28 h-6 bg-[#262832] rounded-full border border-white/10 -z-10 flex items-center justify-center shadow-md pointer-events-none">
               <span className="text-[10px] uppercase tracking-widest font-extrabold text-slate-300">
-                ACTIVE
+                {tr("ACTIVE", "AKTIF")}
               </span>
             </div>
           </div>
@@ -649,12 +651,12 @@ export default function MyAccountPage() {
             {(isGoogleLinked || authProvider === "google") ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs font-medium shadow-sm">
                 <GoogleIcon className="w-3.5 h-3.5 flex-shrink-0" />
-                <span>Verified</span>
+                <span>{tr("Verified", "Terverifikasi")}</span>
               </span>
             ) : isVerified ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs font-medium shadow-sm">
                 <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
-                <span>Verified</span>
+                <span>{tr("Verified", "Terverifikasi")}</span>
               </span>
             ) : (
               <button
@@ -666,7 +668,7 @@ export default function MyAccountPage() {
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 text-amber-400 text-xs font-medium transition-colors cursor-pointer shadow-sm"
               >
                 <AlertCircle className="w-4 h-4 flex-shrink-0 text-amber-400" />
-                <span>Unverified &bull; Verify Now</span>
+                <span>{tr("Unverified • Verify Now", "Belum Terverifikasi • Verifikasi Sekarang")}</span>
               </button>
             )}
           </div>
@@ -684,12 +686,12 @@ export default function MyAccountPage() {
         <div className="space-y-2">
           <div className="flex items-center justify-between px-1">
             <span className="text-slate-400 text-xs font-semibold">
-              Devices ({deviceCount}/{maxDevices})
+              {tr("Devices", "Perangkat")} ({deviceCount}/{maxDevices})
             </span>
             <button
               onClick={fetchDevices}
               className="text-slate-400 hover:text-white transition-colors cursor-pointer"
-              title="Refresh devices"
+              title={tr("Refresh devices", "Segarkan perangkat")}
             >
               <RefreshCw
                 className={`w-4 h-4 ${refreshingDevices ? "animate-spin text-[var(--color-primary-light)]" : ""}`}
@@ -708,12 +710,12 @@ export default function MyAccountPage() {
                 const diffMin = Math.floor(diffMs / 60000);
                 const diffHr = Math.floor(diffMin / 60);
                 const diffDay = Math.floor(diffHr / 24);
-                if (isCurrent) lastOnlineLabel = "Active now";
-                else if (diffMin < 1) lastOnlineLabel = "Just now";
-                else if (diffMin < 60) lastOnlineLabel = `${diffMin}m ago`;
-                else if (diffHr < 24) lastOnlineLabel = `${diffHr}h ago`;
-                else if (diffDay === 1) lastOnlineLabel = "Yesterday";
-                else lastOnlineLabel = lastActiveDate.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+                if (isCurrent) lastOnlineLabel = tr("Active now", "Aktif sekarang");
+                else if (diffMin < 1) lastOnlineLabel = tr("Just now", "Baru saja");
+                else if (diffMin < 60) lastOnlineLabel = tr(`${diffMin}m ago`, `${diffMin}m lalu`);
+                else if (diffHr < 24) lastOnlineLabel = tr(`${diffHr}h ago`, `${diffHr}j lalu`);
+                else if (diffDay === 1) lastOnlineLabel = tr("Yesterday", "Kemarin");
+                else lastOnlineLabel = lastActiveDate.toLocaleDateString(tr("en-GB", "id-ID"), { day: "2-digit", month: "short", year: "numeric" });
               }
               return (
                 <div
@@ -744,10 +746,10 @@ export default function MyAccountPage() {
                       <p className="text-slate-400 text-xs">
                         {isCurrent ? (
                           <span style={{ color: currentColor.primaryLight }} className="font-medium">
-                            This device
+                            {tr("This device", "Perangkat ini")}
                           </span>
                         ) : (
-                          "Connected device"
+                          tr("Connected device", "Perangkat terhubung")
                         )}
                         {lastOnlineLabel && (
                           <span className="text-slate-500 ml-1.5">· {lastOnlineLabel}</span>
@@ -761,7 +763,7 @@ export default function MyAccountPage() {
                       onClick={() => handleRemoveDevice(device.deviceId)}
                       className="text-red-400 hover:text-red-300 text-xs font-semibold px-2.5 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/20 transition-colors"
                     >
-                      Disconnect
+                      {tr("Disconnect", "Putuskan")}
                     </button>
                   )}
                 </div>
@@ -799,7 +801,7 @@ export default function MyAccountPage() {
 
         {/* Account Management Section */}
         <div className="space-y-2">
-          <span className="text-slate-400 text-xs font-semibold px-1 block">Account &amp; Appearance</span>
+          <span className="text-slate-400 text-xs font-semibold px-1 block">{tr("Account & Appearance", "Akun & Tampilan")}</span>
 
           <div className="bg-[#141519] border border-white/8 rounded-2xl divide-y divide-white/6 overflow-hidden shadow-lg">
             {/* Primary Theme Color */}
@@ -820,7 +822,7 @@ export default function MyAccountPage() {
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-white font-medium text-sm">Theme color</span>
+                    <span className="text-white font-medium text-sm">{tr("Theme color", "Warna tema")}</span>
                     <span
                       className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider"
                       style={{
@@ -849,7 +851,7 @@ export default function MyAccountPage() {
                   color: currentColor.primaryLight,
                 }}
               >
-                Change
+                {tr("Change", "Ubah")}
               </span>
             </button>
 
@@ -867,14 +869,14 @@ export default function MyAccountPage() {
                     <ShieldAlert className="w-4 h-4" />
                   </div>
                   <div>
-                    <span className="text-white font-medium text-sm">Verify Account</span>
+                    <span className="text-white font-medium text-sm">{tr("Verify Account", "Verifikasi Akun")}</span>
                     <p className="text-amber-400/80 text-[11px] mt-0.5">
-                      Verify your email address with 6-digit code
+                      {tr("Verify your email address with 6-digit code", "Verifikasi alamat email Anda dengan kode 6 digit")}
                     </p>
                   </div>
                 </div>
                 <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 uppercase tracking-wider text-center">
-                  Verify Now
+                  {tr("Verify Now", "Verifikasi")}
                 </span>
               </button>
             )}
@@ -887,7 +889,7 @@ export default function MyAccountPage() {
               <div className="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center text-slate-300">
                 <Sliders className="w-4 h-4" />
               </div>
-              <span className="text-white font-medium text-sm">Reset account</span>
+              <span className="text-white font-medium text-sm">{tr("Reset account", "Atur ulang akun")}</span>
             </button>
 
             {/* Delete Account */}
@@ -898,7 +900,7 @@ export default function MyAccountPage() {
               <div className="w-8 h-8 rounded-lg bg-red-500/10 flex items-center justify-center text-red-400">
                 <Trash2 className="w-4 h-4" />
               </div>
-              <span className="text-red-400 font-medium text-sm">Delete account</span>
+              <span className="text-red-400 font-medium text-sm">{tr("Delete account", "Hapus akun")}</span>
             </button>
           </div>
         </div>
@@ -911,7 +913,7 @@ export default function MyAccountPage() {
           className="w-full py-4 rounded-2xl bg-red-500/10 hover:bg-red-500/20 text-red-400 font-bold text-sm border border-red-500/20 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-red-500/5 active:scale-[0.99]"
         >
           <LogOut className="w-4 h-4" />
-          <span>Sign Out</span>
+          <span>{tr("Sign Out", "Keluar")}</span>
         </button>
       </div>
 
@@ -1084,9 +1086,12 @@ export default function MyAccountPage() {
               <AlertTriangle className="w-6 h-6" />
             </div>
             <div className="text-center">
-              <h3 className="text-white font-bold text-base">Reset Account Data?</h3>
+              <h3 className="text-white font-bold text-base">{tr("Reset Account Data?", "Atur Ulang Data Akun?")}</h3>
               <p className="text-slate-400 text-xs mt-1 leading-relaxed">
-                This will clear all transactions, budgets, events, and set wallet balances back to 0. This cannot be undone.
+                {tr(
+                  "This will clear all transactions, budgets, events, and set wallet balances back to 0. This cannot be undone.",
+                  "Ini akan menghapus semua transaksi, anggaran, acara, dan mengembalikan saldo dompet ke 0. Tindakan ini tidak dapat dibatalkan."
+                )}
               </p>
             </div>
 
@@ -1094,7 +1099,7 @@ export default function MyAccountPage() {
             {hasPassword ? (
               <div className="space-y-1.5 pt-1">
                 <label className="text-[11px] text-slate-400 block font-medium">
-                  Enter your password to confirm:
+                  {tr("Enter your password to confirm:", "Masukkan kata sandi Anda untuk konfirmasi:")}
                 </label>
                 <input
                   type="password"
@@ -1103,7 +1108,7 @@ export default function MyAccountPage() {
                     setResetPassword(e.target.value);
                     setResetError("");
                   }}
-                  placeholder="Account password"
+                  placeholder={tr("Account password", "Kata sandi akun")}
                   className="w-full bg-[#20222a] border border-white/10 focus:border-amber-500 rounded-xl px-3 py-2 text-xs text-white outline-none transition-colors"
                   autoFocus
                 />
@@ -1111,7 +1116,10 @@ export default function MyAccountPage() {
               </div>
             ) : (
               <p className="text-[11px] text-amber-300/80 bg-amber-500/10 border border-amber-500/20 rounded-xl p-2.5">
-                Authenticated via Google. Click below when the countdown finishes to confirm account reset.
+                {tr(
+                  "Authenticated via Google. Click below when the countdown finishes to confirm account reset.",
+                  "Terautentikasi via Google. Klik di bawah setelah hitungan mundur selesai untuk konfirmasi atur ulang."
+                )}
               </p>
             )}
 
@@ -1120,7 +1128,7 @@ export default function MyAccountPage() {
                 onClick={() => setShowResetModal(false)}
                 className="flex-1 py-3 rounded-xl bg-white/5 text-slate-300 font-semibold text-xs hover:bg-white/10 transition-colors"
               >
-                Cancel
+                {tr("Cancel", "Batal")}
               </button>
               <button
                 onClick={handleResetAccount}
@@ -1128,10 +1136,10 @@ export default function MyAccountPage() {
                 className="flex-1 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed transition-all"
               >
                 {actionLoading
-                  ? "Resetting…"
+                  ? tr("Resetting…", "Mengatur ulang…")
                   : resetCountdown > 0
-                  ? `Wait (${resetCountdown}s)`
-                  : "Yes, Reset"}
+                  ? `${tr("Wait", "Tunggu")} (${resetCountdown}s)`
+                  : tr("Yes, Reset", "Ya, Atur Ulang")}
               </button>
             </div>
           </div>
@@ -1146,9 +1154,12 @@ export default function MyAccountPage() {
               <Trash2 className="w-6 h-6" />
             </div>
             <div className="text-center">
-              <h3 className="text-white font-bold text-base">Delete Account?</h3>
+              <h3 className="text-white font-bold text-base">{tr("Delete Account?", "Hapus Akun?")}</h3>
               <p className="text-slate-400 text-xs mt-1 leading-relaxed">
-                Your account and all associated wallets, transactions, events, and budgets will be permanently deleted.
+                {tr(
+                  "Your account and all associated wallets, transactions, events, and budgets will be permanently deleted.",
+                  "Akun Anda beserta semua dompet, transaksi, acara, dan anggaran terkait akan dihapus permanen."
+                )}
               </p>
             </div>
 
@@ -1156,7 +1167,7 @@ export default function MyAccountPage() {
             {hasPassword ? (
               <div className="space-y-1.5 pt-1">
                 <label className="text-[11px] text-slate-400 block font-medium">
-                  Enter your password to confirm:
+                  {tr("Enter your password to confirm:", "Masukkan kata sandi Anda untuk konfirmasi:")}
                 </label>
                 <input
                   type="password"
@@ -1165,7 +1176,7 @@ export default function MyAccountPage() {
                     setDeletePassword(e.target.value);
                     setDeleteError("");
                   }}
-                  placeholder="Account password"
+                  placeholder={tr("Account password", "Kata sandi akun")}
                   className="w-full bg-[#20222a] border border-white/10 focus:border-red-500 rounded-xl px-3 py-2 text-xs text-white outline-none transition-colors"
                   autoFocus
                 />
@@ -1173,7 +1184,10 @@ export default function MyAccountPage() {
               </div>
             ) : (
               <p className="text-[11px] text-red-300/80 bg-red-500/10 border border-red-500/20 rounded-xl p-2.5">
-                Authenticated via Google. Click below when the countdown finishes to permanently delete your account.
+                {tr(
+                  "Authenticated via Google. Click below when the countdown finishes to permanently delete your account.",
+                  "Terautentikasi via Google. Klik di bawah setelah hitungan mundur selesai untuk menghapus akun Anda secara permanen."
+                )}
               </p>
             )}
 
@@ -1182,7 +1196,7 @@ export default function MyAccountPage() {
                 onClick={() => setShowDeleteModal(false)}
                 className="flex-1 py-3 rounded-xl bg-white/5 text-slate-300 font-semibold text-xs hover:bg-white/10 transition-colors"
               >
-                Cancel
+                {tr("Cancel", "Batal")}
               </button>
               <button
                 onClick={handleDeleteAccount}
@@ -1190,10 +1204,10 @@ export default function MyAccountPage() {
                 className="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed transition-all"
               >
                 {actionLoading
-                  ? "Deleting…"
+                  ? tr("Deleting…", "Menghapus…")
                   : deleteCountdown > 0
-                  ? `Wait (${deleteCountdown}s)`
-                  : "Delete Account"}
+                  ? `${tr("Wait", "Tunggu")} (${deleteCountdown}s)`
+                  : tr("Delete Account", "Hapus Akun")}
               </button>
             </div>
           </div>
@@ -1208,9 +1222,12 @@ export default function MyAccountPage() {
               <Smartphone className="w-6 h-6" />
             </div>
             <div className="text-center">
-              <h3 className="text-white font-bold text-base">Disconnect device?</h3>
+              <h3 className="text-white font-bold text-base">{tr("Disconnect device?", "Putuskan perangkat?")}</h3>
               <p className="text-slate-400 text-xs mt-1 leading-relaxed">
-                This device will be immediately disconnected and signed out from your account.
+                {tr(
+                  "This device will be immediately disconnected and signed out from your account.",
+                  "Perangkat ini akan segera diputuskan dan dikeluarkan dari akun Anda."
+                )}
               </p>
             </div>
             <div className="flex gap-2 pt-2">
@@ -1218,13 +1235,13 @@ export default function MyAccountPage() {
                 onClick={() => setRemoveDeviceConfirm(null)}
                 className="flex-1 py-3 rounded-xl bg-white/5 text-slate-300 font-semibold text-xs hover:bg-white/10"
               >
-                Cancel
+                {tr("Cancel", "Batal")}
               </button>
               <button
                 onClick={confirmRemoveDevice}
                 className="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs"
               >
-                Disconnect
+                {tr("Disconnect", "Putuskan")}
               </button>
             </div>
           </div>
@@ -1246,12 +1263,12 @@ export default function MyAccountPage() {
             </div>
             <div className="text-center">
               <h3 className="text-white font-bold text-base">
-                {otpConfirmAction === "enable" ? "Enable Email OTP?" : "Disable Email OTP?"}
+                {otpConfirmAction === "enable" ? tr("Enable Email OTP?", "Aktifkan OTP Email?") : tr("Disable Email OTP?", "Nonaktifkan OTP Email?")}
               </h3>
               <p className="text-slate-400 text-xs mt-1 leading-relaxed">
                 {otpConfirmAction === "enable"
-                  ? "A 6-digit code will be sent to your email every time you sign in."
-                  : "You will be able to sign in with just your email and password — no code needed."}
+                  ? tr("A 6-digit code will be sent to your email every time you sign in.", "Kode 6 digit akan dikirim ke email Anda setiap kali masuk.")
+                  : tr("You will be able to sign in with just your email and password — no code needed.", "Anda dapat masuk hanya dengan email dan kata sandi — tanpa kode.")}
               </p>
             </div>
             <div className="flex gap-2 pt-2">
@@ -1259,7 +1276,7 @@ export default function MyAccountPage() {
                 onClick={() => setShowOtpConfirmModal(false)}
                 className="flex-1 py-3 rounded-xl bg-white/5 text-slate-300 font-semibold text-xs hover:bg-white/10 transition-colors"
               >
-                Cancel
+                {tr("Cancel", "Batal")}
               </button>
               <button
                 onClick={() => handleToggleOtp(otpConfirmAction === "enable")}
@@ -1271,10 +1288,10 @@ export default function MyAccountPage() {
                 }}
               >
                 {otpToggleLoading
-                  ? "Saving…"
+                  ? tr("Saving…", "Menyimpan…")
                   : otpConfirmAction === "enable"
-                  ? "Enable"
-                  : "Disable"}
+                  ? tr("Enable", "Aktifkan")
+                  : tr("Disable", "Nonaktifkan")}
               </button>
             </div>
           </div>

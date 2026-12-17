@@ -22,8 +22,14 @@ import { getThemeColorConfig } from "@/lib/theme";
 import { GoogleIcon } from "@/components/ui/AppIcons";
 import PageLoading from "@/components/ui/PageLoading";
 import { useTheme } from "@/context/ThemeContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { getClientDeviceId } from "@/lib/clientDevice";
 import { clearUserClientCache } from "@/lib/clientCache";
+import {
+  isNativeCapacitorApp,
+  signInWithNativeGoogle,
+  NativeGoogleCancelledError,
+} from "@/lib/nativeGoogleAuth";
 import { useToast } from "@/components/ui/Toast";
 
 //  OTP Input 
@@ -135,6 +141,7 @@ function AuthForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { currentColor, isThemeLoaded } = useTheme();
+  const { tr } = useLanguage();
   const { toast } = useToast();
   const [mounted, setMounted] = useState(false);
 
@@ -191,7 +198,7 @@ function AuthForm() {
 
     const disconnectedParam = searchParams.get("disconnected");
     if (disconnectedParam) {
-      setError("This device was disconnected from another session. Please sign in again.");
+      setError(tr("This device was disconnected from another session. Please sign in again.", "Perangkat ini diputuskan dari sesi lain. Silakan masuk kembali."));
       try {
         document.cookie = "authjs.session-token=; path=/; max-age=0; SameSite=Lax";
         document.cookie = "next-auth.session-token=; path=/; max-age=0; SameSite=Lax";
@@ -203,16 +210,16 @@ function AuthForm() {
     const errorParam = searchParams.get("error");
     if (errorParam) {
       if (errorParam === "Configuration") {
-        setError("Google OAuth is not configured properly yet. Please verify GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.local.");
+        setError(tr("Google OAuth is not configured properly yet. Please verify GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.local.", "Google OAuth belum dikonfigurasi dengan benar. Periksa GOOGLE_CLIENT_ID dan GOOGLE_CLIENT_SECRET di .env.local."));
       } else if (errorParam === "AccessDenied") {
-        setError("Google Sign-In was cancelled or access was denied.");
+        setError(tr("Google Sign-In was cancelled or access was denied.", "Masuk dengan Google dibatalkan atau akses ditolak."));
       } else if (errorParam === "OAuthCallback" || errorParam === "OAuthSignin") {
-        setError("Failed to sign in with Google. Please check your credentials and try again.");
+        setError(tr("Failed to sign in with Google. Please check your credentials and try again.", "Gagal masuk dengan Google. Periksa kredensial Anda dan coba lagi."));
       } else {
-        setError(`Sign-in error: ${errorParam}`);
+        setError(`${tr("Sign-in error", "Kesalahan masuk")}: ${errorParam}`);
       }
     }
-  }, [searchParams]);
+  }, [searchParams, tr]);
 
 
   // Detect when the user returned to this page after starting (but not completing) Google sign-in.
@@ -365,6 +372,21 @@ function AuthForm() {
         return;
       }
 
+      if (isNativeCapacitorApp()) {
+        clearUserClientCache();
+        const { idToken } = await signInWithNativeGoogle(data);
+        const signInRes = await signIn("google-native", {
+          idToken,
+          redirect: false,
+        });
+        if (signInRes?.error) {
+          throw new Error("Failed to sign in with Google on this device.");
+        }
+        router.push("/");
+        router.refresh();
+        return;
+      }
+
       // Record timestamp so we know an OAuth redirect was initiated.
       // Do NOT remove this flag immediately after signIn() because signIn()
       // initiates the redirect asynchronously and resolving does NOT mean navigation is finished.
@@ -375,6 +397,13 @@ function AuthForm() {
 
       await signIn("google", { callbackUrl: "/" });
     } catch (err: unknown) {
+      if (err instanceof NativeGoogleCancelledError) {
+        const msg = "Google Sign-In was cancelled.";
+        setError(msg);
+        toast(msg, "error");
+        setGoogleLoading(false);
+        return;
+      }
       console.error("[google sign-in error]:", err);
       const message = err instanceof Error ? err.message : "Failed to initiate Google sign-in";
       setError(message);
@@ -647,10 +676,10 @@ function AuthForm() {
                   />
                 </div>
                 <h1 className="text-2xl font-bold text-white tracking-tight">
-                  Verify It&#39;s You
+                  {tr("Verify It's You", "Verifikasi Diri Anda")}
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-400 mt-1 text-center">
-                  We sent a 6-digit code to{" "}
+                  {tr("We sent a 6-digit code to", "Kami mengirim kode 6 digit ke")}{" "}
                   <span className="text-slate-200 font-medium">{email}</span>
                 </p>
               </div>
@@ -691,7 +720,7 @@ function AuthForm() {
               <form onSubmit={handleOtpSubmit} className="space-y-5">
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-3 text-center">
-                    Enter your 6-digit code
+                    {tr("Enter your 6-digit code", "Masukkan kode 6 digit Anda")}
                   </label>
                   <OtpInput
                     value={otpDigits}
@@ -716,7 +745,7 @@ function AuthForm() {
                     <span className="inline-block w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                   ) : (
                     <>
-                      <span>Verify & Sign In</span>
+                      <span>{tr("Verify & Sign In", "Verifikasi & Masuk")}</span>
                       <ArrowRight className="w-4 h-4" />
                     </>
                   )}
@@ -734,8 +763,8 @@ function AuthForm() {
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   {resendCooldown > 0
-                    ? `Resend code in ${resendCooldown}s`
-                    : "Resend code"}
+                    ? tr(`Resend code in ${resendCooldown}s`, `Kirim ulang kode dalam ${resendCooldown}d`)
+                    : tr("Resend code", "Kirim ulang kode")}
                 </button>
 
                 <button
@@ -751,14 +780,14 @@ function AuthForm() {
                   className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-300 transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
-                  Back to sign in
+                  {tr("Back to sign in", "Kembali ke halaman masuk")}
                 </button>
               </div>
 
               {/* Footer */}
               <div className="mt-6 pt-5 border-t border-white/5 flex items-center justify-center gap-2 text-slate-500 text-xs text-center">
                 <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0" style={{ color: currentColor.primaryLight }} />
-                <span>Code expires in 10 minutes</span>
+                <span>{tr("Code expires in 10 minutes", "Kode kedaluwarsa dalam 10 menit")}</span>
               </div>
             </>
           ) : (
@@ -767,28 +796,19 @@ function AuthForm() {
 
               {/* Logo & Header */}
               <div className="flex flex-col items-center mb-6">
-                <div
-                  className="w-16 h-16 rounded-2xl flex items-center justify-center shadow-lg mb-3 p-2.5 transition-all overflow-hidden"
-                  style={{
-                    backgroundColor: currentColor.subtle,
-                    border: `1px solid ${currentColor.border}`,
-                    boxShadow: `0 10px 25px -4px ${currentColor.glow}`,
-                  }}
-                >
-                  <Image
-                    src="/assets/icons/favicon.svg"
-                    alt="Money Docs Logo"
-                    width={52}
-                    height={52}
-                    className="w-full h-full object-contain"
-                    priority
-                  />
-                </div>
+                <Image
+                  src="/assets/icons/MoneyDocs_Logomark_Transparent.png"
+                  alt="Money Docs Logo"
+                  width={44}
+                  height={44}
+                  className="w-11 h-11 object-contain mb-3"
+                  priority
+                />
                 <h1 className="text-2xl font-bold text-white tracking-tight">
                   Money Docs
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-400 mt-1">
-                  Personal money & debt management
+                  {tr("Personal money & debt management", "Pengelolaan keuangan & utang pribadi")}
                 </p>
               </div>
 
@@ -887,7 +907,7 @@ function AuthForm() {
                       : undefined
                   }
                 >
-                  Sign In
+                  {tr("Sign In", "Masuk")}
                 </button>
                 <button
                   type="button"
@@ -911,7 +931,7 @@ function AuthForm() {
                       : undefined
                   }
                 >
-                  Create Account
+                  {tr("Create Account", "Buat Akun")}
                 </button>
               </div>
               )}
@@ -955,14 +975,14 @@ function AuthForm() {
                 {mode === "register" && (
                   <div>
                     <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                      Full Name
+                      {tr("Full Name", "Nama Lengkap")}
                     </label>
                     <div className="relative">
                       <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
                       <input
                         type="text"
                         required
-                        placeholder="Your Name"
+                        placeholder={tr("Your Name", "Nama Anda")}
                         value={name}
                         onChange={(e) => setName(e.target.value)}
                         className="w-full bg-slate-900/60 border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none transition-all"
@@ -973,7 +993,7 @@ function AuthForm() {
 
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                    Email Address
+                    {tr("Email Address", "Alamat Email")}
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
@@ -990,14 +1010,14 @@ function AuthForm() {
 
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                    Password
+                    {tr("Password", "Kata Sandi")}
                   </label>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
                     <input
                       type={showPassword ? "text" : "password"}
                       required
-                      placeholder={mode === "register" ? "Minimum 6 characters" : "Enter your password"}
+                      placeholder={mode === "register" ? tr("Minimum 6 characters", "Minimal 6 karakter") : tr("Enter your password", "Masukkan kata sandi")}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       className="w-full bg-slate-900/60 border border-white/10 rounded-xl pl-10 pr-10 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none transition-all"
@@ -1035,11 +1055,11 @@ function AuthForm() {
                   </div>
                   <div>
                     <span className="text-xs font-medium text-slate-300 group-hover:text-white transition-colors">
-                      Stay logged in
+                      {tr("Stay logged in", "Tetap masuk")}
                     </span>
                     {!stayLoggedIn && (
                       <span className="ml-1.5 text-[11px] text-slate-500">
-                        (session expires after 1 day)
+                        {tr("(session expires after 1 day)", "(sesi berakhir setelah 1 hari)")}
                       </span>
                     )}
                   </div>
@@ -1059,7 +1079,7 @@ function AuthForm() {
                     <span className="inline-block w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                   ) : (
                     <>
-                      <span>{mode === "signin" ? "Sign In" : "Create Account"}</span>
+                      <span>{mode === "signin" ? tr("Sign In", "Masuk") : tr("Create Account", "Buat Akun")}</span>
                       <ArrowRight className="w-4 h-4" />
                     </>
                   )}
@@ -1073,7 +1093,7 @@ function AuthForm() {
                 </div>
                 <div className="relative flex justify-center text-[11px] uppercase tracking-wider">
                   <span className="bg-[#12141c] px-3 text-slate-400 font-medium rounded-full">
-                    Or continue with
+                    {tr("Or continue with", "Atau lanjutkan dengan")}
                   </span>
                 </div>
               </div>
@@ -1090,7 +1110,7 @@ function AuthForm() {
                 ) : (
                   <>
                     <GoogleIcon className="w-4 h-4 flex-shrink-0" />
-                    <span>Continue with Google</span>
+                    <span>{tr("Continue with Google", "Lanjutkan dengan Google")}</span>
                   </>
                 )}
               </button>
@@ -1100,7 +1120,7 @@ function AuthForm() {
               {/* Quick Notice */}
               <div className="mt-6 pt-5 border-t border-white/5 flex items-center justify-center gap-2 text-slate-500 text-xs text-center">
                 <Sparkles className="w-3.5 h-3.5 flex-shrink-0" style={{ color: currentColor.primaryLight }} />
-                <span>Secure authentication &amp; encrypted sessions</span>
+                <span>{tr("Secure authentication & encrypted sessions", "Autentikasi aman & sesi terenkripsi")}</span>
               </div>
             </>
           )}

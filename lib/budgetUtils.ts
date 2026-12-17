@@ -1,6 +1,7 @@
 // â”€â”€â”€ Budget Date & Calculation Utilities â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 import { getCategoryDisplayName, getCategoriesDisplayLabel } from "@/lib/categories";
+import { AppLanguage, trByLang } from "@/lib/i18n";
 
 export type BudgetPeriodType = "WEEK" | "MONTH" | "QUARTER" | "YEAR" | "CUSTOM";
 
@@ -213,7 +214,8 @@ export function getNextPeriodRange(
 export function formatBudgetPeriodDisplay(
   periodType: BudgetPeriodType | undefined,
   startDate: Date | string,
-  endDate: Date | string
+  endDate: Date | string,
+  lang: AppLanguage = "en"
 ): string {
   const start = new Date(startDate);
   let end = new Date(endDate);
@@ -228,16 +230,16 @@ export function formatBudgetPeriodDisplay(
   const endDMY = formatDayMonthYear(end);
 
   if (periodType === "WEEK") {
-    return `This week (${startDM} - ${endDM})`;
+    return `${trByLang(lang, "This week", "Minggu ini")} (${startDM} - ${endDM})`;
   }
   if (periodType === "MONTH") {
-    return `This month (${startDM} - ${endDM})`;
+    return `${trByLang(lang, "This month", "Bulan ini")} (${startDM} - ${endDM})`;
   }
   if (periodType === "QUARTER") {
-    return `This quarter (${startDM} - ${endDM})`;
+    return `${trByLang(lang, "This quarter", "Kuartal ini")} (${startDM} - ${endDM})`;
   }
   if (periodType === "YEAR") {
-    return `This year (${startDMY} - ${endDMY})`;
+    return `${trByLang(lang, "This year", "Tahun ini")} (${startDMY} - ${endDMY})`;
   }
   return `${startDM} - ${endDM}`;
 }

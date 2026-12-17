@@ -20,11 +20,20 @@ import {
   Edit3,
   Sparkles,
   Scale,
+  ShoppingBag,
+  History,
+  AlertTriangle,
+  Plus,
+  Minus,
+  BookmarkCheck,
+  Trash2,
 } from "lucide-react";
-import { formatMoney, getCurrencyDisplayCode } from "@/lib/currency";
+import { formatMoney, formatThousands, getCurrencyDisplayCode } from "@/lib/currency";
 import { useToast } from "@/components/ui/Toast";
+import { CustomKeypadDrawer, formatKeypadDisplay, safeEvaluateMath } from "@/components/admin/CustomKeypad";
 import SavingsPlanSetupWizard from "./SavingsPlanSetupWizard";
 import TransferToWalletModal from "./TransferToWalletModal";
+import SpendAllocationModal from "./SpendAllocationModal";
 import SavingsMiniAiCard from "./SavingsMiniAiCard";
 import type { SavingsPlanApiResponse, WalletOption } from "./SavingsPlanTypes";
 
@@ -33,7 +42,7 @@ interface SavingsPlanViewProps {
   onWalletsRefresh?: () => void;
 }
 
-type SavingsSubTab = "OVERVIEW" | "ALLOCATIONS";
+type SavingsSubTab = "OVERVIEW" | "ALLOCATIONS" | "CLAIMABLES" | "HISTORY";
 
 export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPlanViewProps) {
   const { toast } = useToast();
@@ -46,6 +55,24 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
     targetLabel: string;
     amount: number;
   } | null>(null);
+  const [spendTarget, setSpendTarget] = useState<{
+    allocationId: string;
+    allocationName: string;
+    remainingSpendable: number;
+  } | null>(null);
+  const [adjustInput, setAdjustInput] = useState("");
+  const [adjustKeypadOpen, setAdjustKeypadOpen] = useState(false);
+  const [adjustKeypadValue, setAdjustKeypadValue] = useState("");
+  const [adjustBusy, setAdjustBusy] = useState(false);
+  const [claimBusyId, setClaimBusyId] = useState<string | null>(null);
+  const [spendClaimableTarget, setSpendClaimableTarget] = useState<{
+    claimableId: string;
+    name: string;
+    remainingAmount: number;
+  } | null>(null);
+  const [spendClaimableAmt, setSpendClaimableAmt] = useState("");
+  const [spendClaimableWalletId, setSpendClaimableWalletId] = useState("");
+  const [spendClaimableBusy, setSpendClaimableBusy] = useState(false);
 
   const fetchPlan = useCallback(async () => {
     try {
@@ -57,12 +84,161 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
         return;
       }
       setData(json);
+      if (json.drawdownNotice) {
+        toast(json.drawdownNotice, "info");
+      }
     } catch {
       setError("Network error while loading Savings Plan.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [toast]);
+
+  const handleExcludeWallet = async (walletId: string) => {
+    try {
+      const res = await fetch("/api/finance/savings-plan", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ excludeWalletId: walletId }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        setData(json);
+        toast("Wallet excluded from Savings Plan scope", "info");
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const openAdjustKeypad = () => {
+    setAdjustKeypadValue(adjustInput && adjustInput !== "0" ? adjustInput : "");
+    setAdjustKeypadOpen(true);
+  };
+
+  const commitAdjustKeypad = () => {
+    const evaluated = adjustKeypadValue ? safeEvaluateMath(adjustKeypadValue) : "";
+    const num = Number(evaluated);
+    setAdjustInput(Number.isFinite(num) && num > 0 ? String(num) : "");
+    setAdjustKeypadOpen(false);
+  };
+
+  const handleManualAdjustSavings = async (mode: "ADD" | "REMOVE") => {
+    const val = Number(adjustInput);
+    if (!Number.isFinite(val) || val <= 0) {
+      toast("Enter a valid positive amount", "info");
+      return;
+    }
+    setAdjustBusy(true);
+    try {
+      const res = await fetch("/api/finance/savings-plan", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          adjustSavingsMode: mode,
+          adjustSavingsAmount: val,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast(json.error || "Unable to adjust savings", "info");
+        return;
+      }
+      setData(json);
+      setAdjustInput("");
+      toast(
+        json.gateChangedNotice ||
+          (mode === "ADD"
+            ? "Savings added & minimum balance gate updated"
+            : "Savings removed & minimum balance gate updated"),
+        "success"
+      );
+    } catch {
+      toast("Network error while adjusting savings", "info");
+    } finally {
+      setAdjustBusy(false);
+    }
+  };
+
+  const handleClaimAllocation = async (allocationId: string) => {
+    setClaimBusyId(allocationId);
+    try {
+      const res = await fetch("/api/finance/savings-plan", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ claimAllocationId: allocationId }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast(json.error || "Unable to lock allocation to Claimables", "info");
+        return;
+      }
+      setData(json);
+      toast("Allocation locked into Claimables", "success");
+    } catch {
+      toast("Network error while locking allocation", "info");
+    } finally {
+      setClaimBusyId(null);
+    }
+  };
+
+  const handleReleaseClaimable = async (claimableId: string) => {
+    setClaimBusyId(claimableId);
+    try {
+      const res = await fetch("/api/finance/savings-plan", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ releaseClaimableId: claimableId }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast(json.error || "Unable to release claimable", "info");
+        return;
+      }
+      setData(json);
+      toast("Claimable allocation released", "info");
+    } catch {
+      toast("Network error while releasing claimable", "info");
+    } finally {
+      setClaimBusyId(null);
+    }
+  };
+
+  const handleSpendClaimableSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!spendClaimableTarget) return;
+    const amt = Number(spendClaimableAmt);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      toast("Enter a valid positive amount", "info");
+      return;
+    }
+    setSpendClaimableBusy(true);
+    try {
+      const res = await fetch("/api/finance/savings-plan", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          spendClaimableId: spendClaimableTarget.claimableId,
+          spendAmount: amt,
+          walletId: spendClaimableWalletId || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast(json.error || "Unable to redeem claimable", "info");
+        return;
+      }
+      setData(json);
+      setSpendClaimableTarget(null);
+      setSpendClaimableAmt("");
+      toast(`Redeemed from ${spendClaimableTarget.name}`, "success");
+      onWalletsRefresh?.();
+    } catch {
+      toast("Network error while redeeming claimable", "info");
+    } finally {
+      setSpendClaimableBusy(false);
+    }
+  };
 
   useEffect(() => {
     fetchPlan();
@@ -146,7 +322,17 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
       : 0;
 
   const thresholdUnlockPercent =
-    evaluation.surplusTriggerThreshold > 0
+    evaluation.triggerMode === "MINIMUM_BALANCE"
+      ? evaluation.effectiveBalanceGate > 0
+        ? Math.min(
+            100,
+            Math.max(
+              0,
+              Math.round((evaluation.floatingSpendableCash / evaluation.effectiveBalanceGate) * 100)
+            )
+          )
+        : 100
+      : evaluation.surplusTriggerThreshold > 0
       ? Math.min(
           100,
           Math.max(
@@ -216,7 +402,9 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
 
           <div className="p-3.5 rounded-2xl bg-white/4 border border-white/6 min-w-0">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[11px] text-slate-400 font-medium">Trigger Gate</span>
+              <span className="text-[11px] text-slate-400 font-medium">
+                {evaluation.triggerMode === "MINIMUM_BALANCE" ? "Min Balance Gate" : "Trigger Gate"}
+              </span>
               {evaluation.isTriggered ? (
                 <Unlock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               ) : (
@@ -224,13 +412,17 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
               )}
             </div>
             <p className="text-lg font-extrabold text-white mt-0.5 truncate">
-              {evaluation.surplusTriggerThreshold > 0
+              {evaluation.triggerMode === "MINIMUM_BALANCE"
+                ? formatMoney(evaluation.effectiveBalanceGate, currency)
+                : evaluation.surplusTriggerThreshold > 0
                 ? formatMoney(evaluation.surplusTriggerThreshold, currency)
                 : `0 ${displayCode}`}
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5 truncate">
               {evaluation.isTriggered
                 ? "Unlocked"
+                : evaluation.triggerMode === "MINIMUM_BALANCE"
+                ? `Need ${formatMoney(evaluation.amountToTrigger, currency)}`
                 : evaluation.status === "NO_SURPLUS"
                 ? "0 saved yet"
                 : `Need ${formatMoney(evaluation.amountToTrigger, currency)}`}
@@ -272,6 +464,31 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
             <ArrowRightLeft className="w-3.5 h-3.5" />
             <span>Transfer Goal to Wallet</span>
           </button>
+        )}
+
+        {/* Warning Banner when Scoped Balance drops below Threshold + Claimed Savings */}
+        {evaluation.isBelowExpectedMoney && (
+          <div className="p-3.5 rounded-2xl bg-rose-500/12 border border-rose-500/35 space-y-2">
+            <div className="flex items-start gap-2.5 text-xs text-rose-100 leading-relaxed">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <div className="space-y-1 min-w-0">
+                <p className="font-bold text-rose-300">
+                  Balance Below Expected Protected Money
+                </p>
+                <p className="text-[11px] text-rose-100/90">
+                  Your current scoped balance (
+                  <strong>{formatMoney(evaluation.totalScopedBalance, currency)}</strong>) is{" "}
+                  <strong className="text-rose-300">
+                    {formatMoney(evaluation.expectedMoneyShortfall, currency)}
+                  </strong>{" "}
+                  below your expected Threshold + Claimed Savings (
+                  <strong>{formatMoney(evaluation.expectedExistingMoney, currency)}</strong>).
+                  Your claimed allocations remain safely in Claimables, or you can release them
+                  to rebalance.
+                </p>
+              </div>
+            </div>
+          </div>
         )}
 
         {/* Trigger Status & Surplus Change Helper Banner (Calm, Non-Punitive) */}
@@ -374,45 +591,42 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
         )}
       </div>
 
-      {/* ── Full-Width Segmented Control: Overview | Allocations ──────────── */}
-      <div className="grid grid-cols-2 w-full p-1 rounded-2xl bg-[#141519] border border-white/8">
-        <button
-          type="button"
-          onClick={() => setSubTab("OVERVIEW")}
-          className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center ${
-            subTab === "OVERVIEW" ? "text-white shadow-sm" : "text-slate-400 hover:text-white"
-          }`}
-          style={
-            subTab === "OVERVIEW"
-              ? {
-                  backgroundColor: "var(--color-primary-subtle)",
-                  color: "var(--color-primary-light)",
-                  border: "1px solid var(--color-primary-border)",
-                }
-              : undefined
-          }
-        >
-          Overview &amp; Budgets
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab("ALLOCATIONS")}
-          className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-            subTab === "ALLOCATIONS" ? "text-white shadow-sm" : "text-slate-400 hover:text-white"
-          }`}
-          style={
-            subTab === "ALLOCATIONS"
-              ? {
-                  backgroundColor: "var(--color-primary-subtle)",
-                  color: "var(--color-primary-light)",
-                  border: "1px solid var(--color-primary-border)",
-                }
-              : undefined
-          }
-        >
-          <Layers className="w-3.5 h-3.5" />
-          <span>Allocations ({allocationResult.allocations.length})</span>
-        </button>
+      {/* ── Segmented Control: Overview | Allocations | Claimables | History ── */}
+      <div className="grid grid-cols-4 w-full p-1 rounded-2xl bg-[#141519] border border-white/8 gap-1">
+        {(
+          [
+            { key: "OVERVIEW", label: "Overview" },
+            { key: "ALLOCATIONS", label: `Goals (${allocationResult.allocations.length})` },
+            {
+              key: "CLAIMABLES",
+              label: `Claim (${(plan.claimedAllocations || []).filter((c) => c.remainingAmount > 0).length})`,
+            },
+            { key: "HISTORY", label: `History (${(plan.periodHistory || []).length})` },
+          ] as const
+        ).map((tab) => {
+          const active = subTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setSubTab(tab.key)}
+              className={`w-full py-2 px-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer flex items-center justify-center truncate ${
+                active ? "text-white shadow-sm" : "text-slate-400 hover:text-white"
+              }`}
+              style={
+                active
+                  ? {
+                      backgroundColor: "var(--color-primary-subtle)",
+                      color: "var(--color-primary-light)",
+                      border: "1px solid var(--color-primary-border)",
+                    }
+                  : undefined
+              }
+            >
+              <span className="truncate">{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* ── Sub-Tab Content ──────────────────────────────────────────────── */}
@@ -535,6 +749,58 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
             )}
           </div>
 
+          {/* Manual Savings Adjustment (Updates Minimum Balance Gate) */}
+          <div className="money-card w-full p-5 bg-[#141519] border border-white/8 rounded-3xl space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-white font-bold text-sm">Manual Savings Adjustment</h3>
+                <p className="text-[11px] text-slate-400">
+                  Add or remove savings manually — automatically adjusts your minimum balance gate (
+                  {formatMoney(evaluation.effectiveBalanceGate, currency)})
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <button
+                type="button"
+                onClick={openAdjustKeypad}
+                className="flex-1 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/8 border border-white/10 hover:border-emerald-400/60 text-xs text-left flex items-center justify-between gap-2 transition-colors cursor-pointer"
+              >
+                {Number(adjustInput) > 0 ? (
+                  <>
+                    <span className="text-white font-bold">
+                      {formatThousands(Number(adjustInput))}
+                    </span>
+                    <span className="text-[11px] text-slate-400 font-semibold">{displayCode}</span>
+                  </>
+                ) : (
+                  <span className="text-slate-400">Amount ({displayCode})</span>
+                )}
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={adjustBusy}
+                  onClick={() => handleManualAdjustSavings("ADD")}
+                  className="flex-1 sm:flex-none px-3 py-2 rounded-xl bg-emerald-600/85 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Savings</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={adjustBusy || evaluation.availableSavings <= 0}
+                  onClick={() => handleManualAdjustSavings("REMOVE")}
+                  className="flex-1 sm:flex-none px-3 py-2 rounded-xl bg-white/8 hover:bg-white/12 text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                  <span>Remove</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
           {/* Transfer History (if any) */}
           {plan.planTransfers.length > 0 && (
             <div className="money-card w-full p-5 bg-[#141519] border border-white/8 rounded-3xl space-y-3">
@@ -563,8 +829,31 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
               </div>
             </div>
           )}
+
+          {/* Savings Activity & Audit Log */}
+          {plan.activityLogs && plan.activityLogs.length > 0 && (
+            <div className="money-card w-full p-5 bg-[#141519] border border-white/8 rounded-3xl space-y-3">
+              <div className="flex items-center gap-2">
+                <History className="w-4 h-4 text-sky-400 shrink-0" />
+                <h3 className="text-white font-bold text-sm">Activity &amp; Ledger Log</h3>
+              </div>
+              <div className="divide-y divide-white/5">
+                {plan.activityLogs.slice(0, 8).map((log) => (
+                  <div key={log._id} className="py-2.5 space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-white">{log.title}</p>
+                      <span className="text-[10px] text-slate-500 shrink-0">
+                        {new Date(log.createdAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 leading-relaxed">{log.message}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
-      ) : (
+      ) : subTab === "ALLOCATIONS" ? (
         /* ── Allocations Sub-Tab ─────────────────────────────────────────── */
         <div className="w-full space-y-4">
           {allocationResult.rankGroups.length === 0 ? (
@@ -656,7 +945,12 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                                 <span className="text-white font-semibold">
                                   {formatMoney(item.allocatedAmount, currency)}
                                 </span>{" "}
-                                / {formatMoney(item.targetAmount, currency)}
+                                / {formatMoney(item.effectiveTargetAmount, currency)}
+                                {item.spentAmount > 0 && (
+                                  <span className="text-[10px] text-sky-300 ml-1.5">
+                                    ({formatMoney(item.spentAmount, currency)} redeemed)
+                                  </span>
+                                )}
                               </p>
                             </div>
 
@@ -689,8 +983,8 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                           </div>
                         </div>
 
-                        {(item.isTargetReached || item.transferredAmount > 0) && (
-                          <div className="pt-1">
+                        {(item.isTargetReached || item.transferredAmount > 0 || item.remainingSpendable > 0) && (
+                          <div className="pt-1 space-y-2">
                             {item.isFullyTransferred ? (
                               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400">
                                 <WalletIcon className="w-3.5 h-3.5 shrink-0" />
@@ -699,7 +993,7 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                                   {formatMoney(item.transferredAmount, currency)} protected)
                                 </span>
                               </span>
-                            ) : item.isTargetReached ? (
+                            ) : item.isTargetReached && item.remainingTransferable > 0 ? (
                               <button
                                 type="button"
                                 onClick={() =>
@@ -714,7 +1008,7 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                                 <ArrowRightLeft className="w-3.5 h-3.5" />
                                 <span>Transfer to Wallet</span>
                               </button>
-                            ) : (
+                            ) : item.transferredAmount > 0 ? (
                               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400/90">
                                 <WalletIcon className="w-3.5 h-3.5 shrink-0" />
                                 <span>
@@ -722,6 +1016,50 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                                   wallet (protected)
                                 </span>
                               </span>
+                            ) : null}
+
+                            {item.isTargetReached && (() => {
+                              const alreadyClaimed = (plan.claimedAllocations || []).some(
+                                (c) => c.allocationId === item.id && c.remainingAmount > 0
+                              );
+                              return alreadyClaimed ? (
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
+                                  <BookmarkCheck className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Locked in Claimables</span>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={claimBusyId === item.id}
+                                  onClick={() => handleClaimAllocation(item.id)}
+                                  className="w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                  <Lock className="w-3.5 h-3.5" />
+                                  <span>
+                                    {claimBusyId === item.id ? "Locking..." : "Lock to Claimables"}
+                                  </span>
+                                </button>
+                              );
+                            })()}
+
+                            {item.remainingSpendable > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSpendTarget({
+                                    allocationId: item.id,
+                                    allocationName: item.name,
+                                    remainingSpendable: item.remainingSpendable,
+                                  })
+                                }
+                                className="w-full py-2 px-3 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/30 text-sky-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                              >
+                                <ShoppingBag className="w-3.5 h-3.5" />
+                                <span>
+                                  Spend From Goal ({formatMoney(item.remainingSpendable, currency)}{" "}
+                                  left)
+                                </span>
+                              </button>
                             )}
                           </div>
                         )}
@@ -742,6 +1080,241 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
             </>
           )}
         </div>
+      ) : subTab === "CLAIMABLES" ? (
+        /* ── Claimables Sub-Tab ──────────────────────────────────────────── */
+        <div className="w-full space-y-4">
+          {!plan.claimedAllocations || plan.claimedAllocations.length === 0 ? (
+            <div className="money-card w-full p-7 bg-[#141519] border border-white/8 rounded-3xl text-center space-y-2.5">
+              <BookmarkCheck className="w-8 h-8 text-slate-400 mx-auto" />
+              <h3 className="text-white font-bold text-sm">No Claimable Allocations Yet</h3>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                When an allocation goal reaches 100%, you can lock it into Claimables so it stays
+                protected even if an emergency expense lowers your balance.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {plan.claimedAllocations.map((c) => {
+                const isSpent = c.remainingAmount <= 0;
+                return (
+                  <div
+                    key={c._id}
+                    className="money-card w-full p-4 bg-[#141519] border border-white/8 rounded-3xl space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h4 className="text-white font-bold text-sm truncate">{c.name}</h4>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Locked {new Date(c.claimedAt).toLocaleDateString()}
+                          {c.periodLabel ? ` • ${c.periodLabel}` : ""}
+                        </p>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                          isSpent
+                            ? "bg-slate-700/60 text-slate-300"
+                            : "bg-emerald-500/15 border border-emerald-500/30 text-emerald-300"
+                        }`}
+                      >
+                        {isSpent ? "Redeemed" : "Claimable"}
+                      </span>
+                    </div>
+
+                    <div className="flex items-baseline justify-between text-xs">
+                      <span className="text-slate-400">Remaining Protected</span>
+                      <span className="text-base font-extrabold text-white">
+                        {formatMoney(c.remainingAmount, currency)}{" "}
+                        <span className="text-[11px] font-normal text-slate-400">
+                          / {formatMoney(c.amount, currency)}
+                        </span>
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      {!isSpent && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSpendClaimableTarget({
+                              claimableId: c._id,
+                              name: c.name,
+                              remainingAmount: c.remainingAmount,
+                            });
+                            setSpendClaimableAmt(String(c.remainingAmount));
+                          }}
+                          className="flex-1 py-2 px-3 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/30 text-sky-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <ShoppingBag className="w-3.5 h-3.5" />
+                          <span>Redeem / Spend</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={claimBusyId === c._id}
+                        onClick={() => handleReleaseClaimable(c._id)}
+                        className="py-2 px-3 rounded-xl bg-white/6 hover:bg-white/12 text-slate-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                        title="Release from Claimables"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Release</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        /* ── Period History Sub-Tab ──────────────────────────────────────── */
+        <div className="w-full space-y-4">
+          {!plan.periodHistory || plan.periodHistory.length === 0 ? (
+            <div className="money-card w-full p-7 bg-[#141519] border border-white/8 rounded-3xl text-center space-y-2.5">
+              <History className="w-8 h-8 text-slate-400 mx-auto" />
+              <h3 className="text-white font-bold text-sm">No Past Period Recaps Yet</h3>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                When your active savings period ends, a complete recap of that period is
+                automatically saved here.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {plan.periodHistory.map((h) => (
+                <div
+                  key={h._id}
+                  className="money-card w-full p-4 bg-[#141519] border border-white/8 rounded-3xl space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h4 className="text-white font-bold text-sm truncate">{h.periodLabel}</h4>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        {new Date(h.startDate).toLocaleDateString()} –{" "}
+                        {new Date(h.endDate).toLocaleDateString()}
+                      </p>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                        h.isTargetReached
+                          ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-300"
+                          : "bg-white/8 text-slate-300"
+                      }`}
+                    >
+                      {h.isTargetReached ? "Goal Reached" : "Archived"}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 text-xs">
+                    <div className="p-2.5 rounded-xl bg-white/4 border border-white/6">
+                      <p className="text-[10px] text-slate-400">Saved / Target</p>
+                      <p className="font-bold text-white mt-0.5 truncate">
+                        {formatMoney(h.savedAmount, h.currency)} /{" "}
+                        {formatMoney(h.targetAmount, h.currency)}
+                      </p>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white/4 border border-white/6">
+                      <p className="text-[10px] text-slate-400">Ending Balance</p>
+                      <p className="font-bold text-slate-200 mt-0.5 truncate">
+                        {formatMoney(h.totalScopedBalance, h.currency)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {h.allocationsSnapshot && h.allocationsSnapshot.length > 0 && (
+                    <div className="pt-1 border-t border-white/6 space-y-1.5">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Allocations Recap
+                      </p>
+                      {h.allocationsSnapshot.map((a, idx) => (
+                        <div
+                          key={`${h._id}_${idx}`}
+                          className="flex items-center justify-between text-[11px]"
+                        >
+                          <span className="text-slate-300 truncate">
+                            {a.name} {a.claimed ? "• Claimed" : ""}
+                          </span>
+                          <span className="text-white font-semibold shrink-0">
+                            {formatMoney(a.allocatedAmount, h.currency)} /{" "}
+                            {formatMoney(a.targetAmount, h.currency)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Redeem Claimable Modal */}
+      {spendClaimableTarget && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSpendClaimableSubmit}
+            className="w-full max-w-sm bg-[#141519] border border-white/12 rounded-3xl p-5 space-y-4 shadow-2xl"
+          >
+            <div>
+              <h3 className="text-white font-bold text-base">
+                Redeem {spendClaimableTarget.name}
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Remaining protected:{" "}
+                {formatMoney(spendClaimableTarget.remainingAmount, currency)}
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1">
+                Amount ({displayCode})
+              </label>
+              <input
+                type="number"
+                min="1"
+                step="any"
+                max={spendClaimableTarget.remainingAmount}
+                value={spendClaimableAmt}
+                onChange={(e) => setSpendClaimableAmt(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm focus:outline-none focus:border-sky-400"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1">
+                Deduct from Wallet (optional)
+              </label>
+              <select
+                value={spendClaimableWalletId}
+                onChange={(e) => setSpendClaimableWalletId(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl bg-[#1b1d24] border border-white/10 text-white text-xs focus:outline-none focus:border-sky-400"
+              >
+                <option value="">Record redemption only (no wallet change)</option>
+                {wallets.map((w) => (
+                  <option key={w._id} value={w._id}>
+                    {w.name} ({formatMoney(w.balance, w.currency)})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setSpendClaimableTarget(null)}
+                className="flex-1 py-2.5 rounded-xl bg-white/6 hover:bg-white/10 text-slate-300 text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={spendClaimableBusy}
+                className="flex-1 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {spendClaimableBusy ? "Saving..." : "Confirm Redeem"}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Transfer to Wallet Modal */}
@@ -754,6 +1327,8 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
           targetLabel={transferTarget.targetLabel}
           amount={transferTarget.amount}
           allocationId={transferTarget.allocationId}
+          includedWalletIds={plan.includedWalletIds}
+          onExcludeWallet={handleExcludeWallet}
           onSuccess={() => {
             toast(`Transferred ${transferTarget.targetLabel} to wallet`, "success");
             fetchPlan();
@@ -761,6 +1336,51 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
           }}
         />
       )}
+
+      {/* Spend From Fulfilled Allocation Modal */}
+      {spendTarget && (
+        <SpendAllocationModal
+          isOpen={Boolean(spendTarget)}
+          onClose={() => setSpendTarget(null)}
+          wallets={wallets}
+          planCurrency={currency}
+          allocationId={spendTarget.allocationId}
+          allocationName={spendTarget.allocationName}
+          remainingSpendable={spendTarget.remainingSpendable}
+          onSuccess={(savingsNotice) => {
+            toast(`Recorded spending from ${spendTarget.allocationName}`, "success");
+            if (savingsNotice) toast(savingsNotice, "info");
+            fetchPlan();
+            onWalletsRefresh?.();
+          }}
+        />
+      )}
+      {/* Custom Keypad Drawer for Manual Savings Adjustment */}
+      <CustomKeypadDrawer
+        isOpen={adjustKeypadOpen}
+        onClose={() => setAdjustKeypadOpen(false)}
+        title="Manual Savings Adjustment"
+        currencyCode={displayCode}
+        displayValue={formatKeypadDisplay(adjustKeypadValue)}
+        value={adjustKeypadValue}
+        onChange={setAdjustKeypadValue}
+        onSubmit={commitAdjustKeypad}
+        quickOptions="amounts"
+        clearValue=""
+        overlayClassName="bg-black/50"
+        panelClassName="pb-6"
+        footer={
+          <div className="px-2 pt-3 pb-2 border-t border-white/8 mt-2">
+            <button
+              type="button"
+              onClick={commitAdjustKeypad}
+              className="w-full py-3.5 rounded-full bg-[#26282f] hover:bg-[#32353e] active:bg-[#1f2026] text-white font-bold text-sm tracking-wide transition-all shadow-md text-center cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
+        }
+      />
     </div>
   );
 }

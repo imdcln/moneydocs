@@ -6,6 +6,8 @@ import { getCategoryDisplayName } from "@/lib/categories";
 import CategoryIcon from "@/components/ui/CategoryIcon";
 import CategoryPickerModal from "./CategoryPickerModal";
 import { useState } from "react";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateCategoryName } from "@/lib/i18n";
 
 export interface SplitItem {
   id: string;
@@ -43,6 +45,7 @@ export default function MultiItemPanel({
   items,
   onChange,
 }: MultiItemPanelProps) {
+  const { language, tr } = useLanguage();
   const [pickerOpenFor, setPickerOpenFor] = useState<string | null>(null);
   const [prevMainCategory, setPrevMainCategory] = useState(mainCategory);
   const [prevMainSubCategory, setPrevMainSubCategory] = useState(mainSubCategory);
@@ -107,7 +110,7 @@ export default function MultiItemPanel({
               </span>
               <input
                 type="text"
-                placeholder="Item name"
+                placeholder={tr("Item name", "Nama item")}
                 value={item.title}
                 onChange={(e) => updateItem(item.id, { title: e.target.value })}
                 className="flex-1 min-w-0 bg-transparent text-sm text-white placeholder-slate-500 outline-none border-b border-white/10 focus:border-[var(--color-primary)]/60 pb-0.5 transition-colors duration-150"
@@ -117,7 +120,7 @@ export default function MultiItemPanel({
                 onClick={() => removeItem(item.id)}
                 disabled={items.length <= 1}
                 className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-20 disabled:cursor-not-allowed transition-colors flex-shrink-0"
-                aria-label="Remove item"
+                aria-label={tr("Remove item", "Hapus item")}
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -154,8 +157,8 @@ export default function MultiItemPanel({
                 )}
                 <span className="text-[11px] text-slate-300 truncate">
                   {item.category
-                    ? getCategoryDisplayName(item.category, item.subCategory)
-                    : "Category"}
+                    ? translateCategoryName(getCategoryDisplayName(item.category, item.subCategory), language)
+                    : tr("Category", "Kategori")}
                 </span>
               </button>
             </div>
@@ -171,7 +174,7 @@ export default function MultiItemPanel({
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 border border-white/8 text-xs text-slate-300 hover:text-white hover:bg-white/8 transition-colors"
         >
           <Plus className="w-3.5 h-3.5" />
-          Add item
+          {tr("Add item", "Tambah item")}
         </button>
       </div>
 

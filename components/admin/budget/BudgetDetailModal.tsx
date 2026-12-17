@@ -397,6 +397,7 @@ export default function BudgetDetailModal({
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart
                       data={chartData}
+                      accessibilityLayer={false}
                       margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
                     >
                       <XAxis dataKey="date" hide />

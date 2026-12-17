@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { getServerLanguage } from "@/lib/i18n-server";
+import { trByLang } from "@/lib/i18n";
 
 export const metadata: Metadata = {
   title: "404 — Page Not Found",
   description: "The page you are looking for could not be found.",
 };
 
-export default function NotFound() {
+export default async function NotFound() {
+  const lang = await getServerLanguage();
   return (
     <main className="relative min-h-dvh w-full flex items-center justify-center px-4 py-10 overflow-x-hidden">
       {/* Subtle ambient glow matching the active theme color */}
@@ -147,11 +150,15 @@ export default function NotFound() {
           id="not-found-title"
           className="font-heading text-2xl sm:text-3xl font-bold tracking-tight text-slate-100 mb-3"
         >
-          Page not found
+          {trByLang(lang, "Page not found", "Halaman tidak ditemukan")}
         </h1>
 
         <p className="text-sm sm:text-[15px] leading-relaxed text-slate-400 mb-7">
-          The page you&apos;re looking for doesn&apos;t exist or may have been moved. Your records are safe—head back home to continue tracking.
+          {trByLang(
+            lang,
+            "The page you're looking for doesn't exist or may have been moved. Your records are safe—head back home to continue tracking.",
+            "Halaman yang Anda cari tidak ada atau mungkin telah dipindahkan. Catatan Anda aman—kembali ke beranda untuk melanjutkan pencatatan."
+          )}
         </p>
 
         <Link
@@ -159,7 +166,7 @@ export default function NotFound() {
           className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-6 py-3 rounded-xl font-semibold text-sm text-white transition-all duration-200 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] shadow-[0_8px_20px_-6px_var(--color-primary-glow)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary-light)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#16171b] active:scale-[0.98]"
         >
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-          Return to Home
+          {trByLang(lang, "Return to Home", "Kembali ke Beranda")}
         </Link>
       </section>
     </main>

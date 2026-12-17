@@ -34,6 +34,7 @@ export interface IUser extends Document {
   verificationCode?: string;
   verificationCodeExpires?: Date;
   baseCurrency: string;
+  language?: "en" | "id";
   defaultWalletId?: Types.ObjectId;
   walletOrder?: Types.ObjectId[];
   hasCompletedOnboarding?: boolean;
@@ -59,6 +60,7 @@ const UserSchema = new Schema<IUser>(
     verificationCode: { type: String, select: false },
     verificationCodeExpires: { type: Date, select: false },
     baseCurrency: { type: String, default: "IDR" },
+    language: { type: String, enum: ["en", "id"], default: "en" },
     defaultWalletId: { type: Schema.Types.ObjectId, ref: "Wallet" },
     walletOrder: [{ type: Schema.Types.ObjectId, ref: "Wallet" }],
     hasCompletedOnboarding: { type: Boolean, default: false },

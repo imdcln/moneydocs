@@ -1,6 +1,76 @@
 import mongoose, { Schema, Document, Model, Types } from "mongoose";
 import type { BudgetPeriodType } from "@/lib/budgetUtils";
 
+export type SavingsTriggerMode = "INCOME_EXPENSE" | "MINIMUM_BALANCE";
+
+export type SavingsActivityType =
+  | "LOCK"
+  | "UNLOCK"
+  | "CLAIM_ALLOCATION"
+  | "RELEASE_CLAIMABLE"
+  | "SPEND_CLAIMABLE"
+  | "MANUAL_SAVINGS_ADJUST"
+  | "PERIOD_ARCHIVED"
+  | "AUTO_DRAWDOWN"
+  | "BALANCE_ADJUSTMENT"
+  | "TRANSFER_IN_SCOPE"
+  | "TRANSFER_OUT_SCOPE"
+  | "GOAL_TRANSFER"
+  | "ALLOCATION_SPEND"
+  | "SURPLUS_DROP";
+
+export interface IClaimedAllocation {
+  _id: Types.ObjectId;
+  allocationId?: Types.ObjectId;
+  name: string;
+  amount: number;
+  spentAmount: number;
+  periodLabel?: string;
+  claimedAt: Date;
+  note?: string;
+}
+
+export interface ISavingsPeriodAllocationSnapshot {
+  name: string;
+  targetAmount: number;
+  allocatedAmount: number;
+  isTargetReached: boolean;
+  claimed: boolean;
+}
+
+export interface ISavingsPeriodHistory {
+  _id: Types.ObjectId;
+  periodType: BudgetPeriodType;
+  periodLabel: string;
+  startDate: Date;
+  endDate: Date;
+  targetAmount: number;
+  savedAmount: number;
+  minimumBalanceThreshold: number;
+  totalScopedBalance: number;
+  currency: string;
+  isTargetReached: boolean;
+  allocationsSnapshot: ISavingsPeriodAllocationSnapshot[];
+  archivedAt: Date;
+}
+
+export interface ISavingsPlanSettings {
+  preventBelowExpectedBalance: boolean;
+}
+
+export interface ISavingsActivityLog {
+  _id: Types.ObjectId;
+  type: SavingsActivityType;
+  title: string;
+  message: string;
+  amount?: number;
+  previousAmount?: number;
+  newAmount?: number;
+  walletId?: Types.ObjectId;
+  walletName?: string;
+  createdAt: Date;
+}
+
 export interface ISavingsAllocation {
   _id: Types.ObjectId;
   name: string;
@@ -9,6 +79,7 @@ export interface ISavingsAllocation {
   percentage: number;
   order: number;
   transferredAmount: number;
+  spentAmount: number;
   lastTransferredAt?: Date;
   lastTransferredWalletId?: Types.ObjectId;
 }
@@ -34,10 +105,19 @@ export interface ISavingsPlan extends Document {
   periodType: BudgetPeriodType;
   startDate?: Date;
   endDate?: Date;
+  triggerMode: SavingsTriggerMode;
+  minimumBalanceThreshold: number;
   surplusTriggerThreshold: number;
+  lockedSavings: number;
+  activePeriodStart?: Date;
+  activePeriodEnd?: Date;
+  settings: ISavingsPlanSettings;
   includedWalletIds: Types.ObjectId[];
   allocations: ISavingsAllocation[];
+  claimedAllocations: IClaimedAllocation[];
+  periodHistory: ISavingsPeriodHistory[];
   planTransfers: ISavingsPlanTransfer[];
+  activityLogs: ISavingsActivityLog[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -50,6 +130,7 @@ const SavingsAllocationSchema = new Schema<ISavingsAllocation>(
     percentage: { type: Number, required: true, min: 0, max: 100, default: 100 },
     order: { type: Number, default: 0 },
     transferredAmount: { type: Number, default: 0, min: 0 },
+    spentAmount: { type: Number, default: 0, min: 0 },
     lastTransferredAt: { type: Date },
     lastTransferredWalletId: { type: Schema.Types.ObjectId, ref: "Wallet" },
   },
@@ -71,6 +152,86 @@ const SavingsPlanTransferSchema = new Schema<ISavingsPlanTransfer>(
   { _id: true }
 );
 
+const SavingsActivityLogSchema = new Schema<ISavingsActivityLog>(
+  {
+    type: {
+      type: String,
+      enum: [
+        "LOCK",
+        "UNLOCK",
+        "CLAIM_ALLOCATION",
+        "RELEASE_CLAIMABLE",
+        "SPEND_CLAIMABLE",
+        "MANUAL_SAVINGS_ADJUST",
+        "PERIOD_ARCHIVED",
+        "AUTO_DRAWDOWN",
+        "BALANCE_ADJUSTMENT",
+        "TRANSFER_IN_SCOPE",
+        "TRANSFER_OUT_SCOPE",
+        "GOAL_TRANSFER",
+        "ALLOCATION_SPEND",
+        "SURPLUS_DROP",
+      ],
+      required: true,
+    },
+    title: { type: String, required: true, trim: true, maxlength: 120 },
+    message: { type: String, required: true, trim: true, maxlength: 400 },
+    amount: { type: Number },
+    previousAmount: { type: Number },
+    newAmount: { type: Number },
+    walletId: { type: Schema.Types.ObjectId, ref: "Wallet" },
+    walletName: { type: String, trim: true },
+    createdAt: { type: Date, default: Date.now },
+  },
+  { _id: true }
+);
+
+const ClaimedAllocationSchema = new Schema<IClaimedAllocation>(
+  {
+    allocationId: { type: Schema.Types.ObjectId },
+    name: { type: String, required: true, trim: true, maxlength: 80 },
+    amount: { type: Number, required: true, min: 0 },
+    spentAmount: { type: Number, default: 0, min: 0 },
+    periodLabel: { type: String, trim: true, maxlength: 120 },
+    claimedAt: { type: Date, default: Date.now },
+    note: { type: String, trim: true, maxlength: 200 },
+  },
+  { _id: true }
+);
+
+const SavingsPeriodAllocationSnapshotSchema = new Schema<ISavingsPeriodAllocationSnapshot>(
+  {
+    name: { type: String, required: true, trim: true, maxlength: 80 },
+    targetAmount: { type: Number, required: true, min: 0 },
+    allocatedAmount: { type: Number, required: true, min: 0 },
+    isTargetReached: { type: Boolean, default: false },
+    claimed: { type: Boolean, default: false },
+  },
+  { _id: false }
+);
+
+const SavingsPeriodHistorySchema = new Schema<ISavingsPeriodHistory>(
+  {
+    periodType: {
+      type: String,
+      enum: ["WEEK", "MONTH", "QUARTER", "YEAR", "CUSTOM"],
+      required: true,
+    },
+    periodLabel: { type: String, required: true, trim: true, maxlength: 120 },
+    startDate: { type: Date, required: true },
+    endDate: { type: Date, required: true },
+    targetAmount: { type: Number, required: true, min: 0 },
+    savedAmount: { type: Number, required: true, min: 0 },
+    minimumBalanceThreshold: { type: Number, required: true, min: 0 },
+    totalScopedBalance: { type: Number, required: true },
+    currency: { type: String, required: true, default: "TWD" },
+    isTargetReached: { type: Boolean, default: false },
+    allocationsSnapshot: { type: [SavingsPeriodAllocationSnapshotSchema], default: [] },
+    archivedAt: { type: Date, default: Date.now },
+  },
+  { _id: true }
+);
+
 const SavingsPlanSchema = new Schema<ISavingsPlan>(
   {
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true, unique: true, index: true },
@@ -84,10 +245,25 @@ const SavingsPlanSchema = new Schema<ISavingsPlan>(
     },
     startDate: { type: Date },
     endDate: { type: Date },
+    triggerMode: {
+      type: String,
+      enum: ["INCOME_EXPENSE", "MINIMUM_BALANCE"],
+      default: "MINIMUM_BALANCE",
+    },
+    minimumBalanceThreshold: { type: Number, required: true, min: 0, default: 0 },
     surplusTriggerThreshold: { type: Number, required: true, min: 0, default: 0 },
+    lockedSavings: { type: Number, required: true, min: 0, default: 0 },
+    activePeriodStart: { type: Date },
+    activePeriodEnd: { type: Date },
+    settings: {
+      preventBelowExpectedBalance: { type: Boolean, default: false },
+    },
     includedWalletIds: [{ type: Schema.Types.ObjectId, ref: "Wallet" }],
     allocations: { type: [SavingsAllocationSchema], default: [] },
+    claimedAllocations: { type: [ClaimedAllocationSchema], default: [] },
+    periodHistory: { type: [SavingsPeriodHistorySchema], default: [] },
     planTransfers: { type: [SavingsPlanTransferSchema], default: [] },
+    activityLogs: { type: [SavingsActivityLogSchema], default: [] },
   },
   { timestamps: true }
 );

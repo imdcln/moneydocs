@@ -38,6 +38,7 @@ import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import PageLoading from "@/components/ui/PageLoading";
 import { getCache, setCache, CACHE_KEYS, CACHE_TTL } from "@/lib/clientCache";
 import { useWalletContext } from "@/hooks/useWalletContext";
+import { useLanguage } from "@/context/LanguageContext";
 
 interface WalletItem {
   _id: string;
@@ -210,6 +211,7 @@ function DraggableWalletRow({
 export default function WalletsPage() {
   const router = useRouter();
   const { toast } = useToast();
+  const { tr } = useLanguage();
   const { refreshWallets, setWallets: setContextWallets } = useWalletContext();
 
   const [activeTab, setActiveTab] = useState<"ACTIVE" | "ARCHIVED">("ACTIVE");
@@ -581,9 +583,9 @@ export default function WalletsPage() {
             <ArrowLeft className="w-5 h-5" />
           </button>
           <div>
-            <h1 className="text-white text-lg font-bold leading-tight">My Wallets</h1>
+            <h1 className="text-white text-lg font-bold leading-tight">{tr("My Wallets", "Dompet Saya")}</h1>
             <p className="text-slate-400 text-[11px]">
-              {activeWallets.length} {activeWallets.length === 1 ? "wallet" : "wallets"} active
+              {activeWallets.length} {activeWallets.length === 1 ? tr("wallet", "dompet") : tr("wallets", "dompet")} {tr("active", "aktif")}
             </p>
           </div>
         </div>
@@ -598,7 +600,7 @@ export default function WalletsPage() {
           }}
         >
           <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-          <span>Add Wallet</span>
+          <span>{tr("Add Wallet", "Tambah Dompet")}</span>
         </button>
       </div>
 
@@ -611,7 +613,7 @@ export default function WalletsPage() {
             activeTab === "ACTIVE" ? "text-white" : "text-slate-500 hover:text-slate-300"
           }`}
         >
-          ACTIVE ({activeWallets.length})
+          {tr("ACTIVE", "AKTIF")} ({activeWallets.length})
           {activeTab === "ACTIVE" && (
             <div className="absolute bottom-0 left-6 right-6 h-0.5 bg-white rounded-full" />
           )}
@@ -623,7 +625,7 @@ export default function WalletsPage() {
             activeTab === "ARCHIVED" ? "text-white" : "text-slate-500 hover:text-slate-300"
           }`}
         >
-          ARCHIVED ({archivedWallets.length})
+          {tr("ARCHIVED", "DIARSIPKAN")} ({archivedWallets.length})
           {activeTab === "ARCHIVED" && (
             <div className="absolute bottom-0 left-6 right-6 h-0.5 bg-white rounded-full" />
           )}
@@ -638,12 +640,12 @@ export default function WalletsPage() {
               <WalletIcon className="w-8 h-8" />
             </div>
             <h3 className="text-white font-bold text-base mb-1">
-              {activeTab === "ACTIVE" ? "No wallets yet" : "No archived wallets"}
+              {activeTab === "ACTIVE" ? tr("No wallets yet", "Belum ada dompet") : tr("No archived wallets", "Tidak ada dompet yang diarsipkan")}
             </h3>
             <p className="text-slate-400 text-xs mb-5 max-w-xs">
               {activeTab === "ACTIVE"
-                ? "Add your Cash or Bank wallet to start tracking your daily expenses."
-                : "Wallets you archive will appear here."}
+                ? tr("Add your Cash or Bank wallet to start tracking your daily expenses.", "Tambahkan dompet Tunai atau Bank Anda untuk mulai mencatat pengeluaran harian.")
+                : tr("Wallets you archive will appear here.", "Dompet yang Anda arsipkan akan muncul di sini.")}
             </p>
             {activeTab === "ACTIVE" && (
               <button
@@ -656,7 +658,7 @@ export default function WalletsPage() {
                 }}
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
-                Create Wallet
+                {tr("Create Wallet", "Buat Dompet")}
               </button>
             )}
           </div>
@@ -666,9 +668,9 @@ export default function WalletsPage() {
               <div className="flex items-center justify-between text-[11px] text-slate-500 px-1 font-medium select-none">
                 <span className="flex items-center gap-1.5">
                   <GripVertical className="w-3.5 h-3.5 text-slate-400" />
-                  Drag handle to reorder
+                  {tr("Drag handle to reorder", "Seret gagang untuk mengurutkan")}
                 </span>
-                <span>{displayedWallets.length} wallets</span>
+                <span>{displayedWallets.length} {tr("wallets", "dompet")}</span>
               </div>
             )}
 
@@ -759,7 +761,7 @@ export default function WalletsPage() {
                       className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-200 hover:bg-white/5 hover:text-white transition-colors text-left cursor-pointer"
                     >
                       <Star className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Set as default wallet</span>
+                      <span>{tr("Set as default wallet", "Jadikan dompet utama")}</span>
                     </button>
                   )}
 
@@ -773,7 +775,7 @@ export default function WalletsPage() {
                     className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-200 hover:bg-white/5 hover:text-white transition-colors text-left cursor-pointer"
                   >
                     <ArrowRightLeft className="w-3.5 h-3.5 text-sky-400" />
-                    <span>Transfer money</span>
+                    <span>{tr("Transfer money", "Transfer uang")}</span>
                   </button>
 
                   <button
@@ -786,7 +788,7 @@ export default function WalletsPage() {
                     className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-200 hover:bg-white/5 hover:text-white transition-colors text-left cursor-pointer"
                   >
                     <Sliders className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Adjust balance</span>
+                    <span>{tr("Adjust balance", "Sesuaikan saldo")}</span>
                   </button>
 
                   <button
@@ -799,7 +801,7 @@ export default function WalletsPage() {
                     className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-200 hover:bg-white/5 hover:text-white transition-colors text-left cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5 text-[var(--color-primary-light)]" />
-                    <span>Edit</span>
+                    <span>{tr("Edit", "Ubah")}</span>
                   </button>
 
                   <button
@@ -812,7 +814,7 @@ export default function WalletsPage() {
                     className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-200 hover:bg-white/5 hover:text-white transition-colors text-left cursor-pointer"
                   >
                     <Archive className="w-3.5 h-3.5 text-slate-400" />
-                    <span>{targetWallet.archived ? "Unarchive" : "Archive"}</span>
+                    <span>{targetWallet.archived ? tr("Unarchive", "Pulihkan") : tr("Archive", "Arsipkan")}</span>
                   </button>
                 </div>
 

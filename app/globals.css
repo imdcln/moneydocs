@@ -158,6 +158,22 @@ body {
   scrollbar-width: none;
 }
 
+/* Remove browser focus outline & mobile tap highlight on chart diagrams when clicked/tapped */
+.recharts-wrapper,
+.recharts-wrapper:focus,
+.recharts-wrapper:focus-visible,
+.recharts-wrapper svg,
+.recharts-wrapper svg:focus,
+.recharts-wrapper svg:focus-visible,
+.recharts-surface,
+.recharts-surface:focus,
+.recharts-surface:focus-visible,
+.recharts-wrapper *:focus,
+.recharts-wrapper *:focus-visible {
+  outline: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
+
 /* Safe area padding utilities */
 .pt-safe {
   padding-top: env(safe-area-inset-top, 0px);

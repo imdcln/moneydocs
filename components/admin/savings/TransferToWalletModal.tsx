@@ -5,6 +5,7 @@ import { X, ArrowRightLeft, CheckCircle2, Info } from "lucide-react";
 import { formatMoney, getCurrencyDisplayCode } from "@/lib/currency";
 import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
 import type { WalletOption } from "./SavingsPlanTypes";
+import { useLanguage } from "@/context/LanguageContext";
 
 interface TransferToWalletModalProps {
   isOpen: boolean;
@@ -14,6 +15,8 @@ interface TransferToWalletModalProps {
   targetLabel: string;
   amount: number;
   allocationId?: string;
+  includedWalletIds?: string[];
+  onExcludeWallet?: (walletId: string) => Promise<void>;
   onSuccess: () => void;
 }
 
@@ -25,18 +28,27 @@ export default function TransferToWalletModal({
   targetLabel,
   amount,
   allocationId,
+  includedWalletIds = [],
+  onExcludeWallet,
   onSuccess,
 }: TransferToWalletModalProps) {
+  const { tr } = useLanguage();
   const [selectedWalletId, setSelectedWalletId] = useState<string>("");
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [excluding, setExcluding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       const defaultWallet = wallets.find((w) => w.isDefault) || wallets[0];
       setSelectedWalletId(defaultWallet?._id || "");
-      setNote(`Savings Plan goal reached: ${targetLabel}`);
+      setNote(
+        tr(
+          `Savings Plan goal reached: ${targetLabel}`,
+          `Target Rencana Tabungan tercapai: ${targetLabel}`
+        )
+      );
       setError(null);
     }
   }, [isOpen, wallets, targetLabel]);
@@ -44,11 +56,24 @@ export default function TransferToWalletModal({
   if (!isOpen) return null;
 
   const selectedWallet = wallets.find((w) => w._id === selectedWalletId);
+  const isSelectedWalletInScope =
+    Boolean(selectedWallet) &&
+    (includedWalletIds.length === 0 || includedWalletIds.includes(selectedWalletId));
+
+  const handleExcludeSelected = async () => {
+    if (!onExcludeWallet || !selectedWalletId) return;
+    setExcluding(true);
+    try {
+      await onExcludeWallet(selectedWalletId);
+    } finally {
+      setExcluding(false);
+    }
+  };
 
   const handleTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedWalletId) {
-      setError("Please select a destination wallet.");
+      setError(tr("Please select a destination wallet.", "Silakan pilih dompet tujuan."));
       return;
     }
 
@@ -66,13 +91,13 @@ export default function TransferToWalletModal({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Failed to transfer to wallet.");
+        setError(data.error || tr("Failed to transfer to wallet.", "Gagal mentransfer ke dompet."));
         return;
       }
       onSuccess();
       onClose();
     } catch {
-      setError("Network error while transferring to wallet.");
+      setError(tr("Network error while transferring to wallet.", "Kesalahan jaringan saat mentransfer ke dompet."));
     } finally {
       setSubmitting(false);
     }
@@ -93,9 +118,9 @@ export default function TransferToWalletModal({
             </div>
             <div>
               <h2 id="transfer-wallet-modal-title" className="text-white font-bold text-base">
-                Transfer to Wallet
+                {tr("Transfer to Wallet", "Transfer ke Dompet")}
               </h2>
-              <p className="text-xs text-slate-400">Move reached goal into an existing wallet</p>
+              <p className="text-xs text-slate-400">{tr("Move reached goal into an existing wallet", "Pindahkan target tercapai ke dompet yang ada")}</p>
             </div>
           </div>
           <button
@@ -113,12 +138,12 @@ export default function TransferToWalletModal({
           <div>
             <div className="flex items-center gap-1.5 text-emerald-400 text-xs font-semibold">
               <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Target Reached</span>
+              <span>{tr("Target Reached", "Target Tercapai")}</span>
             </div>
             <p className="text-white font-bold text-sm mt-0.5">{targetLabel}</p>
           </div>
           <div className="text-right">
-            <p className="text-[11px] text-slate-400">Amount</p>
+            <p className="text-[11px] text-slate-400">{tr("Amount", "Jumlah")}</p>
             <p className="text-emerald-300 font-extrabold text-base">
               {formatMoney(amount, planCurrency)}
             </p>
@@ -134,14 +159,16 @@ export default function TransferToWalletModal({
 
           {wallets.length === 0 ? (
             <div className="p-4 rounded-2xl bg-white/5 border border-white/10 text-center text-xs text-slate-400">
-              No wallets found. Create a wallet first from the Wallets page to use this optional
-              transfer.
+              {tr(
+                "No wallets found. Create a wallet first from the Wallets page to use this optional transfer.",
+                "Tidak ada dompet ditemukan. Buat dompet terlebih dahulu di halaman Dompet untuk menggunakan transfer opsional ini."
+              )}
             </div>
           ) : (
             <>
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Select Destination Wallet
+                  {tr("Select Destination Wallet", "Pilih Dompet Tujuan")}
                 </label>
                 <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                   {wallets.map((w) => {
@@ -162,7 +189,7 @@ export default function TransferToWalletModal({
                           <div>
                             <p className="text-sm font-semibold">{w.name}</p>
                             <p className="text-[11px] text-slate-400">
-                              {getCurrencyDisplayCode(w.currency)} • Current:{" "}
+                              {getCurrencyDisplayCode(w.currency)} • {tr("Current:", "Saat ini:")}{" "}
                               {formatMoney(w.balance, w.currency)}
                             </p>
                           </div>
@@ -174,20 +201,45 @@ export default function TransferToWalletModal({
                 </div>
               </div>
 
+              {selectedWallet && isSelectedWalletInScope && (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-100/90 space-y-2">
+                  <div className="flex items-start gap-2">
+                    <Info className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+                    <span>
+                      {tr(
+                        `${selectedWallet.name} is currently included in your Savings Plan scope. You can still transfer here, or exclude it from your plan scope to keep these funds separate.`,
+                        `${selectedWallet.name} saat ini termasuk dalam cakupan Rencana Tabungan Anda. Anda tetap dapat mentransfer ke sini, atau mengecualikannya agar dana terpisah.`
+                      )}
+                    </span>
+                  </div>
+                  {onExcludeWallet && (
+                    <button
+                      type="button"
+                      disabled={excluding}
+                      onClick={handleExcludeSelected}
+                      className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {excluding ? tr("Excluding...", "Mengecualikan...") : tr(`Exclude "${selectedWallet.name}" from Plan`, `Kecualikan "${selectedWallet.name}" dari Rencana`)}
+                    </button>
+                  )}
+                </div>
+              )}
+
               {selectedWallet && selectedWallet.currency !== planCurrency && (
                 <div className="p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/20 text-[11px] text-sky-300 flex items-start gap-2">
                   <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                   <span>
-                    Amount will be automatically converted from{" "}
-                    {getCurrencyDisplayCode(planCurrency)} to{" "}
-                    {getCurrencyDisplayCode(selectedWallet.currency)} at current exchange rates.
+                    {tr(
+                      `Amount will be automatically converted from ${getCurrencyDisplayCode(planCurrency)} to ${getCurrencyDisplayCode(selectedWallet.currency)} at current exchange rates.`,
+                      `Jumlah akan dikonversi otomatis dari ${getCurrencyDisplayCode(planCurrency)} ke ${getCurrencyDisplayCode(selectedWallet.currency)} sesuai kurs saat ini.`
+                    )}
                   </span>
                 </div>
               )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Note (optional)
+                  {tr("Note (optional)", "Catatan (opsional)")}
                 </label>
                 <input
                   type="text"
@@ -201,8 +253,10 @@ export default function TransferToWalletModal({
               <div className="p-3 rounded-xl bg-white/4 border border-white/8 text-[11px] text-slate-400 flex items-start gap-2">
                 <Info className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
                 <span>
-                  This updates your selected wallet&apos;s balance directly without adding an income
-                  or expense transaction, keeping your period totals and budgets accurate.
+                  {tr(
+                    "This updates your selected wallet's balance directly without adding an income or expense transaction, keeping your period totals and budgets accurate.",
+                    "Ini memperbarui saldo dompet pilihan Anda secara langsung tanpa menambah transaksi pemasukan atau pengeluaran, menjaga total periode dan anggaran tetap akurat."
+                  )}
                 </span>
               </div>
             </>
@@ -214,7 +268,7 @@ export default function TransferToWalletModal({
               onClick={onClose}
               className="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-sm font-semibold transition-colors cursor-pointer"
             >
-              Cancel
+              {tr("Cancel", "Batal")}
             </button>
             {wallets.length > 0 && (
               <button
@@ -222,7 +276,7 @@ export default function TransferToWalletModal({
                 disabled={submitting || !selectedWalletId}
                 className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold shadow-lg transition-all cursor-pointer disabled:opacity-50"
               >
-                {submitting ? "Transferring..." : "Confirm Transfer"}
+                {submitting ? tr("Transferring...", "Mentransfer...") : tr("Confirm Transfer", "Konfirmasi Transfer")}
               </button>
             )}
           </div>

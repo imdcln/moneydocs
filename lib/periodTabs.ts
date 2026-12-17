@@ -1,3 +1,5 @@
+import { AppLanguage, trByLang } from "@/lib/i18n";
+
 export type TimeRangeUnit = "DAY" | "WEEK" | "MONTH" | "QUARTER" | "YEAR";
 export type ViewMode = "BY_DAY" | "BY_CATEGORY";
 
@@ -9,7 +11,8 @@ export interface PeriodTabOption {
   isFuture?: boolean;
 }
 
-export function generatePeriodTabs(unit: TimeRangeUnit): PeriodTabOption[] {
+export function generatePeriodTabs(unit: TimeRangeUnit, lang: AppLanguage = "en"): PeriodTabOption[] {
+  const locale = lang === "id" ? "id-ID" : "en-US";
   const now = new Date();
   const tabs: PeriodTabOption[] = [];
 
@@ -21,7 +24,7 @@ export function generatePeriodTabs(unit: TimeRangeUnit): PeriodTabOption[] {
       const d = new Date(curYear, curMonth + offset, 1);
       const start = new Date(d.getFullYear(), d.getMonth(), 1, 0, 0, 0, 0);
       const end = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999);
-      const monthName = d.toLocaleDateString("en-US", { month: "long" });
+      const monthName = d.toLocaleDateString(locale, { month: "long" });
       tabs.push({
         id: `offset_${offset}`,
         label: monthName.toUpperCase(),
@@ -33,21 +36,21 @@ export function generatePeriodTabs(unit: TimeRangeUnit): PeriodTabOption[] {
     const lastMonthDate = new Date(curYear, curMonth - 1, 1);
     tabs.push({
       id: "offset_-1",
-      label: "LAST MONTH",
+      label: trByLang(lang, "LAST MONTH", "BULAN LALU"),
       startDate: new Date(lastMonthDate.getFullYear(), lastMonthDate.getMonth(), 1, 0, 0, 0, 0),
       endDate: new Date(lastMonthDate.getFullYear(), lastMonthDate.getMonth() + 1, 0, 23, 59, 59, 999),
     });
 
     tabs.push({
       id: "offset_0",
-      label: "THIS MONTH",
+      label: trByLang(lang, "THIS MONTH", "BULAN INI"),
       startDate: new Date(curYear, curMonth, 1, 0, 0, 0, 0),
       endDate: new Date(curYear, curMonth + 1, 0, 23, 59, 59, 999),
     });
 
     tabs.push({
       id: "offset_1",
-      label: "FUTURE",
+      label: trByLang(lang, "FUTURE", "MENDATANG"),
       isFuture: true,
       startDate: new Date(curYear, curMonth + 1, 1, 0, 0, 0, 0),
     });
@@ -63,7 +66,7 @@ export function generatePeriodTabs(unit: TimeRangeUnit): PeriodTabOption[] {
       const sun = new Date(mon);
       sun.setDate(mon.getDate() + 6);
       sun.setHours(23, 59, 59, 999);
-      const lbl = `${mon.getDate()} ${mon.toLocaleDateString("en-US", { month: "short" })} - ${sun.getDate()} ${sun.toLocaleDateString("en-US", { month: "short" })}`;
+      const lbl = `${mon.getDate()} ${mon.toLocaleDateString(locale, { month: "short" })} - ${sun.getDate()} ${sun.toLocaleDateString(locale, { month: "short" })}`;
       tabs.push({
         id: `offset_${offset}`,
         label: lbl.toUpperCase(),
@@ -79,7 +82,7 @@ export function generatePeriodTabs(unit: TimeRangeUnit): PeriodTabOption[] {
     lastSun.setHours(23, 59, 59, 999);
     tabs.push({
       id: "offset_-1",
-      label: "LAST WEEK",
+      label: trByLang(lang, "LAST WEEK", "MINGGU LALU"),
       startDate: lastMon,
       endDate: lastSun,
     });
@@ -89,7 +92,7 @@ export function generatePeriodTabs(unit: TimeRangeUnit): PeriodTabOption[] {
     thisSun.setHours(23, 59, 59, 999);
     tabs.push({
       id: "offset_0",
-      label: "THIS WEEK",
+      label: trByLang(lang, "THIS WEEK", "MINGGU INI"),
       startDate: thisMonday,
       endDate: thisSun,
     });
@@ -98,7 +101,7 @@ export function generatePeriodTabs(unit: TimeRangeUnit): PeriodTabOption[] {
     nextMon.setDate(thisMonday.getDate() + 7);
     tabs.push({
       id: "offset_1",
-      label: "FUTURE",
+      label: trByLang(lang, "FUTURE", "MENDATANG"),
       isFuture: true,
       startDate: nextMon,
     });
@@ -110,7 +113,7 @@ export function generatePeriodTabs(unit: TimeRangeUnit): PeriodTabOption[] {
       d.setDate(todayStart.getDate() + offset);
       const end = new Date(d);
       end.setHours(23, 59, 59, 999);
-      const lbl = d.toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" });
+      const lbl = d.toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" });
       tabs.push({
         id: `offset_${offset}`,
         label: lbl.toUpperCase(),
@@ -125,7 +128,7 @@ export function generatePeriodTabs(unit: TimeRangeUnit): PeriodTabOption[] {
     yestEnd.setHours(23, 59, 59, 999);
     tabs.push({
       id: "offset_-1",
-      label: "YESTERDAY",
+      label: trByLang(lang, "YESTERDAY", "KEMARIN"),
       startDate: yest,
       endDate: yestEnd,
     });
@@ -134,7 +137,7 @@ export function generatePeriodTabs(unit: TimeRangeUnit): PeriodTabOption[] {
     todayEnd.setHours(23, 59, 59, 999);
     tabs.push({
       id: "offset_0",
-      label: "TODAY",
+      label: trByLang(lang, "TODAY", "HARI INI"),
       startDate: todayStart,
       endDate: todayEnd,
     });
@@ -143,7 +146,7 @@ export function generatePeriodTabs(unit: TimeRangeUnit): PeriodTabOption[] {
     tmrw.setDate(todayStart.getDate() + 1);
     tabs.push({
       id: "offset_1",
-      label: "FUTURE",
+      label: trByLang(lang, "FUTURE", "MENDATANG"),
       isFuture: true,
       startDate: tmrw,
     });
@@ -170,14 +173,14 @@ export function generatePeriodTabs(unit: TimeRangeUnit): PeriodTabOption[] {
     const q1 = ((totalQ1 % 4) + 4) % 4;
     tabs.push({
       id: "offset_-1",
-      label: "LAST QUARTER",
+      label: trByLang(lang, "LAST QUARTER", "KUARTAL LALU"),
       startDate: new Date(y1, q1 * 3, 1, 0, 0, 0, 0),
       endDate: new Date(y1, (q1 + 1) * 3, 0, 23, 59, 59, 999),
     });
 
     tabs.push({
       id: "offset_0",
-      label: "THIS QUARTER",
+      label: trByLang(lang, "THIS QUARTER", "KUARTAL INI"),
       startDate: new Date(curYear, curQuarter * 3, 1, 0, 0, 0, 0),
       endDate: new Date(curYear, (curQuarter + 1) * 3, 0, 23, 59, 59, 999),
     });
@@ -187,7 +190,7 @@ export function generatePeriodTabs(unit: TimeRangeUnit): PeriodTabOption[] {
     const qF = ((totalQFuture % 4) + 4) % 4;
     tabs.push({
       id: "offset_1",
-      label: "FUTURE",
+      label: trByLang(lang, "FUTURE", "MENDATANG"),
       isFuture: true,
       startDate: new Date(yF, qF * 3, 1, 0, 0, 0, 0),
     });
@@ -207,21 +210,21 @@ export function generatePeriodTabs(unit: TimeRangeUnit): PeriodTabOption[] {
     const y1 = curYear - 1;
     tabs.push({
       id: "offset_-1",
-      label: "LAST YEAR",
+      label: trByLang(lang, "LAST YEAR", "TAHUN LALU"),
       startDate: new Date(y1, 0, 1, 0, 0, 0, 0),
       endDate: new Date(y1, 11, 31, 23, 59, 59, 999),
     });
 
     tabs.push({
       id: "offset_0",
-      label: "THIS YEAR",
+      label: trByLang(lang, "THIS YEAR", "TAHUN INI"),
       startDate: new Date(curYear, 0, 1, 0, 0, 0, 0),
       endDate: new Date(curYear, 11, 31, 23, 59, 59, 999),
     });
 
     tabs.push({
       id: "offset_1",
-      label: "FUTURE",
+      label: trByLang(lang, "FUTURE", "MENDATANG"),
       isFuture: true,
       startDate: new Date(curYear + 1, 0, 1, 0, 0, 0, 0),
     });

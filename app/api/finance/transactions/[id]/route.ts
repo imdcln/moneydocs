@@ -10,23 +10,32 @@ import { getExchangeRates, convertCurrency, convertToIDR } from "@/lib/currency"
 import { isLoanCategory, isClaimableCategory } from "@/lib/categories";
 import { notifyWalletTransactionActivity } from "@/lib/walletNotifications";
 import { getUserWalletPermissions } from "@/lib/walletPermissions";
+import { checkSavingsBalanceGuard } from "@/lib/savingsDrawdown";
 
-async function getUserId(): Promise<string | null> {
+async function getAuthContext(): Promise<{ userId: string; userEmail: string } | null> {
   const session = await auth();
   if (!session?.user?.email) return null;
+  const userEmail = session.user.email.toLowerCase();
   await connectDB();
-  const user = (await User.findOne({ email: session.user.email }).lean()) as {
+  const user = (await User.findOne({ email: userEmail }).lean()) as {
     _id: { toString(): string };
   } | null;
-  return user ? String(user._id) : null;
+  if (!user) return null;
+  return { userId: String(user._id), userEmail };
+}
+
+async function getUserId(): Promise<string | null> {
+  const ctx = await getAuthContext();
+  return ctx ? ctx.userId : null;
 }
 
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const userId = await getUserId();
-  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authCtx = await getAuthContext();
+  if (!authCtx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { userId, userEmail } = authCtx;
 
   const { id } = await params;
   if (!id || !mongoose.Types.ObjectId.isValid(id)) {
@@ -43,8 +52,6 @@ export async function GET(
     return NextResponse.json({ error: "Transaction not found" }, { status: 404 });
   }
 
-  const session = await auth();
-  const userEmail = session?.user?.email?.toLowerCase();
   const isOwnerOfTx = String((tx as any).userId) === String(userId);
 
   if (!isOwnerOfTx) {
@@ -134,6 +141,53 @@ export async function PATCH(
   if (amountChanged || typeChanged || currencyChanged || walletChanged || subtypeChanged) {
     if (isNaN(newAmount) || !isFinite(newAmount) || newAmount <= 0) {
       return NextResponse.json({ error: "Invalid amount value" }, { status: 400 });
+    }
+
+    // Check Savings Plan Balance Guard before applying edits
+    const guardDeltas: Array<{ walletId: string; walletCurrency: string; delta: number }> = [];
+    if (oldTx.walletId) {
+      const oldW = await Wallet.findById(oldTx.walletId).select("currency").lean();
+      if (oldW) {
+        const oldWCurr = (oldW as { currency?: string }).currency || "IDR";
+        const oldAmtW = convertCurrency(oldTx.amount, oldTx.currency || "IDR", oldWCurr, usdRates);
+        const oldIsLoanG = isLoanCategory(oldTx.category, oldTx.subCategory);
+        const oldIsClaimG = isClaimableCategory(oldTx.category, oldTx.subCategory);
+        const rbDelta =
+          oldTx.type === "EXPENSE" || (oldTx.type === "RECEIVABLE" && !oldIsClaimG) ? oldAmtW :
+          (oldTx.type === "INCOME" || (oldTx.type === "DEBT" && oldIsLoanG)) ? -oldAmtW : 0;
+        if (rbDelta !== 0) {
+          guardDeltas.push({ walletId: String(oldTx.walletId), walletCurrency: oldWCurr, delta: rbDelta });
+        }
+      }
+    }
+    if (newWalletId) {
+      const newW = await Wallet.findById(newWalletId).select("currency").lean();
+      if (newW) {
+        const newWCurr = (newW as { currency?: string }).currency || "IDR";
+        const newAmtW = convertCurrency(newAmount, newCurrency, newWCurr, usdRates);
+        const nextCatG = body.category !== undefined ? body.category : oldTx.category;
+        const nextSubG = body.subCategory !== undefined ? body.subCategory : oldTx.subCategory;
+        const newIsLoanG = isLoanCategory(nextCatG, nextSubG);
+        const newIsClaimG = isClaimableCategory(nextCatG, nextSubG);
+        const hasExistingPayG = oldTx.debtPayments && Array.isArray(oldTx.debtPayments) && oldTx.debtPayments.length > 0;
+        const skipExpG = oldTx.type === "DEBT" && newType === "EXPENSE" && hasExistingPayG;
+        const appDelta =
+          skipExpG ? 0 :
+          newType === "INCOME" || (newType === "DEBT" && newIsLoanG) ? newAmtW :
+          newType === "EXPENSE" || (newType === "RECEIVABLE" && !newIsClaimG) ? -newAmtW : 0;
+        if (appDelta !== 0) {
+          guardDeltas.push({ walletId: String(newWalletId), walletCurrency: newWCurr, delta: appDelta });
+        }
+      }
+    }
+    if (guardDeltas.length > 0) {
+      const guard = await checkSavingsBalanceGuard(userId, guardDeltas).catch(() => ({ allowed: true, error: undefined }));
+      if (!guard.allowed) {
+        return NextResponse.json(
+          { error: guard.error || "Transaction edit blocked by Savings Plan Balance Guard." },
+          { status: 400 }
+        );
+      }
     }
 
     // 1. Revert old delta from old wallet

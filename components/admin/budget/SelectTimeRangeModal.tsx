@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { Check, AlertCircle } from "lucide-react";
 import { CustomDatePicker } from "@/components/ui/AppIcons";
+import { useLanguage } from "@/context/LanguageContext";
 import {
   BudgetPeriodType,
   getStandardPeriodOptions,
@@ -36,6 +37,7 @@ export default function SelectTimeRangeModal({
   endDate,
   onSave,
 }: SelectTimeRangeModalProps) {
+  const { tr } = useLanguage();
   const [tempType, setTempType] = useState<BudgetPeriodType>(selectedPeriodType);
   const [customError, setCustomError] = useState<string>("");
 
@@ -81,13 +83,13 @@ export default function SelectTimeRangeModal({
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       if (e < today) {
-        setCustomError("Budget end date cannot be in the past. Please select a present or future date.");
+        setCustomError(tr("Budget end date cannot be in the past. Please select a present or future date.", "Tanggal akhir anggaran tidak boleh di masa lalu. Pilih tanggal sekarang atau mendatang."));
         return;
       }
 
       // Validate: start must be before or equal to end
       if (s > e) {
-        setCustomError("Start date must be before or equal to the end date.");
+        setCustomError(tr("Start date must be before or equal to the end date.", "Tanggal mulai harus sebelum atau sama dengan tanggal akhir."));
         return;
       }
 
@@ -125,13 +127,23 @@ export default function SelectTimeRangeModal({
         </div>
 
         <h3 className="text-white text-lg font-bold mb-4 tracking-tight">
-          Select time range
+          {tr("Select time range", "Pilih rentang waktu")}
         </h3>
 
         {/* Options List matching Screenshot 2 */}
         <div className="space-y-1 mb-6">
           {presets.map((preset) => {
             const isSelected = tempType === preset.type;
+            const localizedLabel =
+              preset.type === "WEEK"
+                ? tr("This week", "Minggu ini")
+                : preset.type === "MONTH"
+                ? tr("This month", "Bulan ini")
+                : preset.type === "QUARTER"
+                ? tr("This quarter", "Kuartal ini")
+                : preset.type === "YEAR"
+                ? tr("This year", "Tahun ini")
+                : preset.label;
             return (
               <button
                 key={preset.type}
@@ -153,7 +165,7 @@ export default function SelectTimeRangeModal({
                   </div>
 
                   <span className="text-white text-sm font-medium tracking-wide">
-                    {preset.label} {preset.rangeText}
+                    {localizedLabel} {preset.rangeText}
                   </span>
                 </div>
               </button>
@@ -179,7 +191,7 @@ export default function SelectTimeRangeModal({
               </div>
 
               <span className="text-white text-sm font-medium tracking-wide">
-                Custom
+                {tr("Custom", "Kustom")}
               </span>
             </div>
           </button>
@@ -188,22 +200,22 @@ export default function SelectTimeRangeModal({
           {tempType === "CUSTOM" && (
             <div className="grid grid-cols-2 gap-3 pt-2 pb-1 px-1">
               <div>
-                <label className="text-slate-400 text-xs block mb-1">Start Date</label>
+                <label className="text-slate-400 text-xs block mb-1">{tr("Start Date", "Tanggal Mulai")}</label>
                 <div className="w-full bg-[#252830] border border-white/10 rounded-xl px-3 py-2">
                   <CustomDatePicker
                     value={customStart}
                     onChange={(val) => { setCustomStart(val); setCustomError(""); }}
-                    placeholder="Start date"
+                    placeholder={tr("Start date", "Tanggal mulai")}
                   />
                 </div>
               </div>
               <div>
-                <label className="text-slate-400 text-xs block mb-1">End Date</label>
+                <label className="text-slate-400 text-xs block mb-1">{tr("End Date", "Tanggal Berakhir")}</label>
                 <div className="w-full bg-[#252830] border border-white/10 rounded-xl px-3 py-2">
                   <CustomDatePicker
                     value={customEnd}
                     onChange={(val) => { setCustomEnd(val); setCustomError(""); }}
-                    placeholder="End date"
+                    placeholder={tr("End date", "Tanggal berakhir")}
                   />
                 </div>
               </div>
@@ -226,7 +238,7 @@ export default function SelectTimeRangeModal({
             onClick={onClose}
             className="flex-1 py-3.5 rounded-full bg-[#e8eae9] text-slate-900 font-bold text-sm hover:bg-white active:scale-98 transition-all cursor-pointer"
           >
-            Cancel
+            {tr("Cancel", "Batal")}
           </button>
           <button
             type="button"
@@ -237,7 +249,7 @@ export default function SelectTimeRangeModal({
               boxShadow: "0 8px 20px -4px var(--color-primary-glow)",
             }}
           >
-            Save
+            {tr("Save", "Simpan")}
           </button>
         </div>
       </div>

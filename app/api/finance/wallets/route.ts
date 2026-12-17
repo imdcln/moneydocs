@@ -7,8 +7,10 @@ import Transaction from "@/models/Transaction";
 import Budget from "@/models/Budget";
 import User from "@/models/User";
 import Notification from "@/models/Notification";
+import BalanceAdjustment from "@/models/BalanceAdjustment";
 import { createAndSendNotification } from "@/lib/notifications";
 import { getUserWalletPermissions, normalizePermissions } from "@/lib/walletPermissions";
+import { enforceLockedSavingsDrawdown, appendSavingsActivityLog } from "@/lib/savingsDrawdown";
 
 async function getUserInfo(req?: NextRequest): Promise<{ id: string; email: string } | null> {
   const session = await auth();
@@ -413,6 +415,13 @@ export async function PATCH(req: NextRequest) {
   }
 
   const updateFields: Record<string, unknown> = {};
+  let balanceAdjustmentInfo: {
+    oldBalance: number;
+    newBalance: number;
+    delta: number;
+    currency: string;
+    note?: string;
+  } | null = null;
 
   if (isDefault !== undefined) {
     if (isDefault) {
@@ -458,29 +467,28 @@ export async function PATCH(req: NextRequest) {
       const oldBalance = wallet.balance || 0;
       updateFields.balance = num;
 
-      // If excludeFromReport is explicitly false (or toggled off):
-      // create Adjust Balance transaction
-      const isExcluded = excludeFromReport !== undefined ? Boolean(excludeFromReport) : Boolean(wallet.excludeFromReport);
-      if (!isExcluded) {
-        const diff = num - oldBalance;
-        if (Math.abs(diff) > 0.0001) {
-          const isIncome = diff > 0;
-          const absDiff = Math.abs(diff);
-          const walletCurr = wallet.currency || "IDR";
-          
-          await Transaction.create({
-            userId: userInfo.id,
-            type: isIncome ? "INCOME" : "EXPENSE",
-            category: isIncome ? "adjust_balance_income" : "adjust_balance",
-            title: description ? String(description).trim().slice(0, 100) : "Adjust Balance",
-            description: description ? String(description).trim().slice(0, 500) : "Adjust Balance",
-            amount: absDiff,
-            currency: walletCurr,
-            convertedAmountIDR: absDiff,
-            walletId: wallet._id,
-            date: new Date(),
-          });
-        }
+      // Record explicit balance adjustment (never fake Income/Expense transactions)
+      const diff = num - oldBalance;
+      if (Math.abs(diff) > 0.0001) {
+        const walletCurr = wallet.currency || "IDR";
+        const noteText = description ? String(description).trim().slice(0, 500) : "Manual balance adjustment";
+        await BalanceAdjustment.create({
+          userId: userInfo.id,
+          walletId: wallet._id,
+          walletName: wallet.name,
+          currency: walletCurr,
+          previousBalance: oldBalance,
+          newBalance: num,
+          delta: diff,
+          note: noteText,
+        });
+        balanceAdjustmentInfo = {
+          oldBalance,
+          newBalance: num,
+          delta: diff,
+          currency: walletCurr,
+          note: noteText,
+        };
       }
     } else {
       return NextResponse.json({ error: "Invalid balance value" }, { status: 400 });
@@ -758,7 +766,30 @@ export async function PATCH(req: NextRequest) {
     }),
   };
 
-  return NextResponse.json({ ok: true, wallet: updatedWallet });
+  let savingsNotice: string | undefined;
+  if (balanceAdjustmentInfo) {
+    await appendSavingsActivityLog(userInfo.id, {
+      type: "BALANCE_ADJUSTMENT",
+      title: `Balance adjusted: ${wallet.name}`,
+      message: `${wallet.name} balance updated (${balanceAdjustmentInfo.oldBalance.toLocaleString()} → ${balanceAdjustmentInfo.newBalance.toLocaleString()} ${balanceAdjustmentInfo.currency}).`,
+      amount: balanceAdjustmentInfo.delta,
+      previousAmount: balanceAdjustmentInfo.oldBalance,
+      newAmount: balanceAdjustmentInfo.newBalance,
+      walletId: wallet._id,
+      walletName: wallet.name,
+    }).catch(() => {});
+
+    const drawdown = await enforceLockedSavingsDrawdown(userInfo.id, {
+      reason: `manual balance adjustment on ${wallet.name}`,
+      walletId: wallet._id,
+      walletName: wallet.name,
+    }).catch(() => null);
+    if (drawdown?.drawdownOccurred && drawdown.notice) {
+      savingsNotice = drawdown.notice;
+    }
+  }
+
+  return NextResponse.json({ ok: true, wallet: updatedWallet, ...(savingsNotice ? { savingsNotice } : {}) });
 }
 
 /** DELETE /api/finance/wallets?id=<walletId> â€” Cascade delete wallet and all its transactions & budgets */

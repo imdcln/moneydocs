@@ -39,7 +39,7 @@ export default function SavingsPlanPage() {
   };
 
   return (
-    <div className="px-4 pt-3 pb-nav-safe max-w-lg md:max-w-2xl lg:max-w-3xl mx-auto space-y-4">
+    <div className="px-4 pt-3 pb-nav-safe max-w-lg mx-auto space-y-4">
       {/* ── Top Bar with Back Arrow & Title ────────────────────────────── */}
       <div className="flex items-center justify-between py-1">
         <Link

@@ -3,7 +3,75 @@ import type {
   ComputedSavingsAllocation,
   RankGroupSummary,
   SavingsSurplusEvaluation,
+  SavingsTriggerMode,
 } from "@/lib/savingsPlanUtils";
+
+export interface SavingsActivityLogRecord {
+  _id: string;
+  type:
+    | "LOCK"
+    | "UNLOCK"
+    | "CLAIM_ALLOCATION"
+    | "RELEASE_CLAIMABLE"
+    | "SPEND_CLAIMABLE"
+    | "MANUAL_SAVINGS_ADJUST"
+    | "PERIOD_ARCHIVED"
+    | "AUTO_DRAWDOWN"
+    | "BALANCE_ADJUSTMENT"
+    | "TRANSFER_IN_SCOPE"
+    | "TRANSFER_OUT_SCOPE"
+    | "GOAL_TRANSFER"
+    | "ALLOCATION_SPEND"
+    | "SURPLUS_DROP";
+  title: string;
+  message: string;
+  amount?: number;
+  previousAmount?: number;
+  newAmount?: number;
+  walletId?: string;
+  walletName?: string;
+  createdAt: string;
+}
+
+export interface ClaimedAllocationRecord {
+  _id: string;
+  allocationId?: string;
+  name: string;
+  amount: number;
+  spentAmount: number;
+  remainingAmount: number;
+  periodLabel?: string;
+  claimedAt: string;
+  note?: string;
+}
+
+export interface SavingsPeriodAllocationSnapshotRecord {
+  name: string;
+  targetAmount: number;
+  allocatedAmount: number;
+  isTargetReached: boolean;
+  claimed: boolean;
+}
+
+export interface SavingsPeriodHistoryRecord {
+  _id: string;
+  periodType: BudgetPeriodType;
+  periodLabel: string;
+  startDate: string;
+  endDate: string;
+  targetAmount: number;
+  savedAmount: number;
+  minimumBalanceThreshold: number;
+  totalScopedBalance: number;
+  currency: string;
+  isTargetReached: boolean;
+  allocationsSnapshot: SavingsPeriodAllocationSnapshotRecord[];
+  archivedAt: string;
+}
+
+export interface SavingsPlanSettings {
+  preventBelowExpectedBalance: boolean;
+}
 
 export interface SavingsPlanTransferRecord {
   _id: string;
@@ -26,7 +94,11 @@ export interface SavingsPlanConfig {
   periodType: BudgetPeriodType;
   startDate: string | null;
   endDate: string | null;
+  triggerMode: SavingsTriggerMode;
+  minimumBalanceThreshold: number;
   surplusTriggerThreshold: number;
+  lockedSavings: number;
+  settings: SavingsPlanSettings;
   includedWalletIds: string[];
   allocations: Array<{
     _id: string;
@@ -36,10 +108,14 @@ export interface SavingsPlanConfig {
     percentage: number;
     order: number;
     transferredAmount: number;
+    spentAmount: number;
     lastTransferredAt?: string;
     lastTransferredWalletId?: string;
   }>;
+  claimedAllocations: ClaimedAllocationRecord[];
+  periodHistory: SavingsPeriodHistoryRecord[];
   planTransfers: SavingsPlanTransferRecord[];
+  activityLogs: SavingsActivityLogRecord[];
 }
 
 export interface SavingsPlanPeriodInfo {
@@ -77,6 +153,7 @@ export interface SavingsPlanApiResponse {
     remainingTransferable: number;
     isFullyTransferred: boolean;
   } | null;
+  drawdownNotice?: string | null;
 }
 
 export interface WalletOption {

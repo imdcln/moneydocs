@@ -5,6 +5,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, ChevronDown, ChevronRight, Search, Check } from "lucide-react";
 import { CATEGORIES_TREE, ParentCategory, SubCategory } from "@/lib/categories";
 import CategoryIcon from "@/components/ui/CategoryIcon";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateCategoryName } from "@/lib/i18n";
 
 interface CategoryPickerModalProps {
   isOpen: boolean;
@@ -23,6 +25,7 @@ export default function CategoryPickerModal({
   selectedSubCategory,
   onSelect,
 }: CategoryPickerModalProps) {
+  const { language, tr } = useLanguage();
   const [search, setSearch] = useState("");
   const [expandedParents, setExpandedParents] = useState<Record<string, boolean>>({
     food_beverage: true,
@@ -71,9 +74,15 @@ export default function CategoryPickerModal({
             >
               <ArrowLeft className="w-5 h-5 text-slate-300" />
             </button>
-            <h2 className="text-base font-bold text-white">Select Category</h2>
+            <h2 className="text-base font-bold text-white">{tr("Select Category", "Pilih Kategori")}</h2>
             <div className="ml-auto text-xs px-2.5 py-1 rounded-full bg-white/5 text-slate-400 font-medium">
-              {type === "EXPENSE" ? "Expense" : type === "INCOME" ? "Income" : type === "RECEIVABLE" ? "Receivable" : "Debt/Loan"}
+              {type === "EXPENSE"
+                ? tr("Expense", "Pengeluaran")
+                : type === "INCOME"
+                ? tr("Income", "Pemasukan")
+                : type === "RECEIVABLE"
+                ? tr("Receivable", "Piutang")
+                : tr("Debt/Loan", "Utang/Pinjaman")}
             </div>
           </div>
 
@@ -83,7 +92,7 @@ export default function CategoryPickerModal({
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
               <input
                 type="text"
-                placeholder="Search category or item (e.g. Drinks, Fuel, Dinner)..."
+                placeholder={tr("Search category or item (e.g. Drinks, Fuel, Dinner)...", "Cari kategori atau item (mis. Minuman, Bensin, Makan Malam)...")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full bg-[#1a1c22] border border-white/8 rounded-2xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-[var(--color-primary)]"
@@ -98,12 +107,17 @@ export default function CategoryPickerModal({
                 selectedCategory === parent.id && !selectedSubCategory;
               const isExpanded = search ? true : expandedParents[parent.id] ?? false;
 
-              // Filter children by search
+              // Filter children by search (matches both English and localized names)
+              const parentLabel = translateCategoryName(parent.name, language);
               const filteredChildren = parent.children.filter(
-                (child) => matchesSearch(parent.name) || matchesSearch(child.name)
+                (child) =>
+                  matchesSearch(parent.name) ||
+                  matchesSearch(parentLabel) ||
+                  matchesSearch(child.name) ||
+                  matchesSearch(translateCategoryName(child.name, language))
               );
 
-              if (search && !matchesSearch(parent.name) && filteredChildren.length === 0) {
+              if (search && !matchesSearch(parent.name) && !matchesSearch(parentLabel) && filteredChildren.length === 0) {
                 return null;
               }
 
@@ -120,10 +134,11 @@ export default function CategoryPickerModal({
                     >
                       <CategoryIcon categoryId={parent.id} size="md" />
                       <div>
-                        <p className="text-white text-sm font-semibold">{parent.name}</p>
+                        <p className="text-white text-sm font-semibold">{parentLabel}</p>
                         {parent.children.length > 0 && (
                           <p className="text-slate-400 text-xs">
-                            {parent.children.length} {parent.children.length === 1 ? "subcategory" : "subcategories"}
+                            {parent.children.length}{" "}
+                            {parent.children.length === 1 ? tr("subcategory", "subkategori") : tr("subcategories", "subkategori")}
                           </p>
                         )}
                       </div>
@@ -175,7 +190,7 @@ export default function CategoryPickerModal({
                                 subCategoryId={child.id}
                                 size="sm"
                               />
-                              <span className="text-sm font-medium">{child.name}</span>
+                              <span className="text-sm font-medium">{translateCategoryName(child.name, language)}</span>
                             </div>
 
                             {isChildSelected && (

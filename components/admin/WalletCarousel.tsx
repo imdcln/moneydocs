@@ -1,5 +1,8 @@
 "use client";
 
+import { useLanguage } from "@/context/LanguageContext";
+import { WALLET_TYPE_ID } from "@/lib/i18n";
+
 const WALLET_GRADIENTS: Record<string, string> = {
   CASH: "from-emerald-500 to-teal-600",
   BANK: "from-blue-500 to-indigo-600",
@@ -26,12 +29,13 @@ interface WalletCarouselProps {
 }
 
 export default function WalletCarousel({ wallets }: WalletCarouselProps) {
+  const { language, tr } = useLanguage();
   if (wallets.length === 0) {
     return (
       <div className="text-center py-6 text-slate-500 text-sm bg-white/5 border border-white/10 rounded-2xl">
         <p className="text-2xl mb-1">🏦</p>
-        <p>No wallets yet</p>
-        <p className="text-xs mt-1">Add one in Account settings</p>
+        <p>{tr("No wallets yet", "Belum ada dompet")}</p>
+        <p className="text-xs mt-1">{tr("Add one in Account settings", "Tambahkan di pengaturan Akun")}</p>
       </div>
     );
   }
@@ -64,26 +68,26 @@ export default function WalletCarousel({ wallets }: WalletCarouselProps) {
                 </div>
                 {wallet.isDefault && (
                   <span className="text-[10px] bg-white/20 text-white px-2 py-0.5 rounded-full font-bold">
-                    Default
+                    {tr("Default", "Utama")}
                   </span>
                 )}
               </div>
 
               <p className="text-white/70 text-xs font-medium uppercase tracking-widest mb-0.5">
-                {wallet.type.replace("_", " ")}
+                {language === "id" && WALLET_TYPE_ID[wallet.type] ? WALLET_TYPE_ID[wallet.type].label : wallet.type.replace("_", " ")}
               </p>
               <p className="text-white font-bold text-lg leading-tight mb-3 truncate">
                 {wallet.name}
               </p>
 
-              <p className="text-white/60 text-[10px] uppercase tracking-widest">Balance</p>
+              <p className="text-white/60 text-[10px] uppercase tracking-widest">{tr("Balance", "Saldo")}</p>
               <p className="text-white font-extrabold text-xl tracking-tight">
                 {formattedBalance}
               </p>
 
               {wallet.isOwned === false && (wallet.ownerName || wallet.ownerEmail) && (
                 <span className="inline-block mt-2 text-[10px] bg-white/20 text-white px-2 py-0.5 rounded-full font-semibold truncate max-w-full">
-                  Shared by {wallet.ownerName || wallet.ownerEmail}
+                  {tr("Shared by", "Dibagikan oleh")} {wallet.ownerName || wallet.ownerEmail}
                 </span>
               )}
             </div>
@@ -94,7 +98,7 @@ export default function WalletCarousel({ wallets }: WalletCarouselProps) {
       {/* Add Wallet CTA card */}
       <div className="flex-shrink-0 snap-center w-40 border-2 border-dashed border-white/15 rounded-3xl flex flex-col items-center justify-center gap-2 text-slate-600 hover:text-slate-400 hover:border-white/25 transition-colors cursor-pointer p-4">
         <span className="text-2xl">＋</span>
-        <p className="text-xs text-center leading-tight">Add Wallet</p>
+        <p className="text-xs text-center leading-tight">{tr("Add Wallet", "Tambah Dompet")}</p>
       </div>
     </div>
   );

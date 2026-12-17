@@ -19,13 +19,17 @@ import {
   FileSpreadsheet,
   Droplets,
   PiggyBank,
+  Languages,
 } from "lucide-react";
 import GlobalCurrencyModal from "@/components/admin/GlobalCurrencyModal";
 import ThemeColorModal from "@/components/ThemeColorModal";
+import LanguageModal from "@/components/admin/LanguageModal";
 import ProfileColorModal, { getProfilePresetByGradient } from "@/components/admin/ProfileColorModal";
 import { CURRENCY_INFO, SupportedCurrency } from "@/lib/currency";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import { useTheme } from "@/context/ThemeContext";
+import { useLanguage } from "@/context/LanguageContext";
+import { SUPPORTED_LANGUAGES, THEME_COLOR_ID } from "@/lib/i18n";
 import { GoogleIcon } from "@/components/ui/AppIcons";
 import PageLoading from "@/components/ui/PageLoading";
 import { getCache, setCache, clearUserClientCache, CACHE_KEYS, CACHE_TTL } from "@/lib/clientCache";
@@ -63,8 +67,10 @@ export default function AccountPage() {
   });
   const [isCurrencyModalOpen, setIsCurrencyModalOpen] = useState(false);
   const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
+  const [isLanguageModalOpen, setIsLanguageModalOpen] = useState(false);
   const [isProfileColorModalOpen, setIsProfileColorModalOpen] = useState(false);
   const { currentColor, resetColor, isTranslucent } = useTheme();
+  const { language, syncLanguageFromServer, t } = useLanguage();
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -94,6 +100,7 @@ export default function AccountPage() {
       setIsVerified(Boolean(user.isVerified));
       setAuthProvider((user.authProvider as "credentials" | "google") || "credentials");
       if (user.baseCurrency) setBaseCurrency(user.baseCurrency);
+      if (user.language) syncLanguageFromServer(user.language);
       if (user.profileColor) {
         setProfileColor(user.profileColor);
         if (typeof window !== "undefined") {
@@ -138,19 +145,21 @@ export default function AccountPage() {
       window.removeEventListener("profile-color-changed", handleColorChange as EventListener);
       window.removeEventListener("profile-image-changed", handleImageChange as EventListener);
     };
-  }, []);
+  }, [syncLanguageFromServer]);
 
   if (loading) {
     return (
       <PageLoading
-        title="Loading Account..."
-        subtitle="Fetching your profile & settings"
+        title={t.account.loadingTitle}
+        subtitle={t.account.loadingSubtitle}
       />
     );
   }
 
   const firstInitial = (userName?.[0] || "D").toUpperCase();
   const profilePreset = getProfilePresetByGradient(profileColor);
+  const currentLanguageMeta =
+    SUPPORTED_LANGUAGES.find((l) => l.code === language) || SUPPORTED_LANGUAGES[0];
   const currencyMeta = CURRENCY_INFO[baseCurrency as SupportedCurrency] || {
     symbol: baseCurrency,
     flag: "🌐",
@@ -161,17 +170,17 @@ export default function AccountPage() {
     <div className="px-4 pt-3 pb-nav-safe max-w-lg mx-auto space-y-5">
       {/* ── Top Bar ──────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between py-1">
-        <h1 className="text-white text-2xl font-bold tracking-tight">Account &amp; Settings</h1>
+        <h1 className="text-white text-2xl font-bold tracking-tight">{t.account.title}</h1>
         <Link
           href="/account/help"
           className="flex items-center gap-1.5 text-slate-400 hover:text-white cursor-pointer transition-colors"
         >
-          <span className="text-xs font-semibold">Support</span>
+          <span className="text-xs font-semibold">{t.account.support}</span>
           <HelpCircle className="w-4 h-4" />
         </Link>
       </div>
 
-      {/* â”€â”€ User Profile Card (Clickable to My Account page) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+      {/* ── User Profile Card (Clickable to My Account page) ─────────────── */}
       <div className="block money-card p-6 bg-[#141519] border border-white/8 hover:border-white/15 rounded-3xl text-center relative overflow-hidden shadow-xl transition-all group">
         {/* Dynamic circular avatar with picture / letter and change profile trigger */}
         <div className="relative mx-auto w-20 h-20 mb-3 flex items-center justify-center">
@@ -182,7 +191,7 @@ export default function AccountPage() {
               setIsProfileColorModalOpen(true);
             }}
             className="relative cursor-pointer group/avatar focus:outline-none"
-            title="Click to customize profile avatar & picture"
+            title={t.account.avatarTitle}
           >
             <div
               className={`w-20 h-20 rounded-full bg-gradient-to-tr ${profileColor} flex items-center justify-center text-white text-3xl font-extrabold shadow-lg transition-transform group-hover/avatar:scale-105 overflow-hidden ${
@@ -236,18 +245,18 @@ export default function AccountPage() {
             ) : isVerified ? (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-[11px] font-medium shadow-sm">
                 <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0 text-emerald-400" />
-                <span>Verified</span>
+                <span>{t.account.verified}</span>
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-400 text-[11px] font-medium shadow-sm">
                 <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 text-amber-400" />
-                <span>Unverified</span>
+                <span>{t.account.unverified}</span>
               </span>
             )}
           </div>
 
           <div className="mt-3.5 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/5 text-[11px] font-semibold text-slate-300 hover:bg-white/10 transition-colors">
-            <span>Manage Account</span>
+            <span>{t.account.manageAccount}</span>
             <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 transition-transform" />
           </div>
         </Link>
@@ -273,7 +282,7 @@ export default function AccountPage() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <p className="text-white font-semibold text-sm">Theme Color</p>
+                <p className="text-white font-semibold text-sm">{t.account.themeColor}</p>
                 <span
                   className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider"
                   style={{
@@ -291,7 +300,7 @@ export default function AccountPage() {
                   className="w-2 h-2 rounded-full inline-block"
                   style={{ backgroundColor: currentColor.primary }}
                 />
-                <span>{currentColor.description}</span>
+                <span>{language === "id" && THEME_COLOR_ID[currentColor.id] ? THEME_COLOR_ID[currentColor.id].description : currentColor.description}</span>
               </p>
             </div>
           </div>
@@ -308,8 +317,8 @@ export default function AccountPage() {
               <ShieldCheck className="w-5 h-5 text-emerald-400" />
             </div>
             <div>
-              <p className="text-white font-semibold text-sm">Login &amp; Security</p>
-              <p className="text-slate-400 text-xs">Google account, password &amp; lockout protection</p>
+              <p className="text-white font-semibold text-sm">{t.account.loginSecurity}</p>
+              <p className="text-slate-400 text-xs">{t.account.loginSecurityDesc}</p>
             </div>
           </div>
           <ChevronRight className="w-5 h-5 text-slate-500" />
@@ -325,9 +334,9 @@ export default function AccountPage() {
               <WalletIcon className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-white font-semibold text-sm">My Wallets</p>
+              <p className="text-white font-semibold text-sm">{t.account.myWallets}</p>
               <p className="text-slate-400 text-xs">
-                {wallets.length} {wallets.length === 1 ? "wallet" : "wallets"} connected
+                {wallets.length} {wallets.length === 1 ? t.account.walletSingular : t.account.walletPlural} {t.account.walletsConnected}
               </p>
             </div>
           </div>
@@ -350,8 +359,8 @@ export default function AccountPage() {
               <PiggyBank className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-white font-semibold text-sm">Savings Plan</p>
-              <p className="text-slate-400 text-xs">Surplus goals, priority splits &amp; transfers</p>
+              <p className="text-white font-semibold text-sm">{t.account.savingsPlan}</p>
+              <p className="text-slate-400 text-xs">{t.account.savingsPlanDesc}</p>
             </div>
           </div>
           <ChevronRight className="w-5 h-5 text-slate-500" />
@@ -373,8 +382,8 @@ export default function AccountPage() {
               <Calculator className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-white font-semibold text-sm">Money Converter</p>
-              <p className="text-slate-400 text-xs">Live exchange rates &amp; calculator</p>
+              <p className="text-white font-semibold text-sm">{t.account.moneyConverter}</p>
+              <p className="text-slate-400 text-xs">{t.account.moneyConverterDesc}</p>
             </div>
           </div>
           <ChevronRight className="w-5 h-5 text-slate-500" />
@@ -396,8 +405,8 @@ export default function AccountPage() {
               <FileSpreadsheet className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-white font-semibold text-sm">Export Transactions</p>
-              <p className="text-slate-400 text-xs">Download formatted Excel (.xlsx) report</p>
+              <p className="text-white font-semibold text-sm">{t.account.exportTransactions}</p>
+              <p className="text-slate-400 text-xs">{t.account.exportTransactionsDesc}</p>
             </div>
           </div>
           <ChevronRight className="w-5 h-5 text-slate-500" />
@@ -412,7 +421,7 @@ export default function AccountPage() {
             <div className="w-9 h-9 rounded-xl bg-slate-800 flex items-center justify-center text-slate-300">
               <Briefcase className="w-5 h-5" />
             </div>
-            <span className="text-white font-semibold text-sm">Events &amp; Travels</span>
+            <span className="text-white font-semibold text-sm">{t.account.eventsTravels}</span>
           </div>
           <ChevronRight className="w-5 h-5 text-slate-500" />
         </Link>
@@ -427,10 +436,32 @@ export default function AccountPage() {
               <Globe2 className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-white font-semibold text-sm">Global Currency</p>
+              <p className="text-white font-semibold text-sm">{t.account.globalCurrency}</p>
               <p className="text-slate-400 text-xs flex items-center gap-1.5 mt-0.5">
                 <CurrencyFlag flag={currencyMeta.flag} code={baseCurrency} className="text-sm" />
                 <span>{baseCurrency} ({currencyMeta.symbol})</span>
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="w-5 h-5 text-slate-500" />
+        </button>
+
+        {/* Language Settings */}
+        <button
+          onClick={() => setIsLanguageModalOpen(true)}
+          className="w-full flex items-center justify-between p-4 hover:bg-white/3 transition-colors text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-3.5">
+            <div className="w-9 h-9 rounded-xl bg-slate-800 flex items-center justify-center text-slate-300">
+              <Languages className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-white font-semibold text-sm">{t.account.languageSettings}</p>
+              <p className="text-slate-400 text-xs flex items-center gap-1.5 mt-0.5">
+                <span className="text-sm leading-none" aria-hidden="true">
+                  {currentLanguageMeta.flag}
+                </span>
+                <span>{currentLanguageMeta.nativeName}</span>
               </p>
             </div>
           </div>
@@ -446,7 +477,7 @@ export default function AccountPage() {
             <div className="w-9 h-9 rounded-xl bg-slate-800 flex items-center justify-center text-slate-300">
               <HelpCircle className="w-5 h-5" />
             </div>
-            <span className="text-white font-semibold text-sm">Support</span>
+            <span className="text-white font-semibold text-sm">{t.account.support}</span>
           </div>
           <ChevronRight className="w-5 h-5 text-slate-500" />
         </Link>
@@ -460,7 +491,7 @@ export default function AccountPage() {
             <div className="w-9 h-9 rounded-xl bg-red-500/10 flex items-center justify-center text-red-400">
               <LogOut className="w-5 h-5" />
             </div>
-            <span className="text-red-400 font-semibold text-sm">Sign out</span>
+            <span className="text-red-400 font-semibold text-sm">{t.account.signOut}</span>
           </div>
           <ChevronRight className="w-5 h-5 text-red-400/50" />
         </button>
@@ -472,6 +503,12 @@ export default function AccountPage() {
         onClose={() => setIsCurrencyModalOpen(false)}
         currentCurrency={baseCurrency}
         onCurrencyChanged={(c) => setBaseCurrency(c)}
+      />
+
+      {/* Language Settings Modal */}
+      <LanguageModal
+        isOpen={isLanguageModalOpen}
+        onClose={() => setIsLanguageModalOpen(false)}
       />
 
       {/* Theme Color Settings Modal */}

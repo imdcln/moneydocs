@@ -24,6 +24,9 @@ import {
   HandCoins,
   Sparkles,
   Lock,
+  ArrowLeft,
+  RotateCcw,
+  Receipt,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -55,6 +58,9 @@ import PageLoading from "@/components/ui/PageLoading";
 import ConvertDebtModal from "@/components/transactions/ConvertDebtModal";
 import ConvertClaimableModal from "@/components/transactions/ConvertClaimableModal";
 import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
+import { invalidateCache } from "@/lib/clientCache";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateCategoryName } from "@/lib/i18n";
 
 interface Wallet {
   _id: string;
@@ -117,12 +123,14 @@ export default function TransactionDetailPage({
   const { id } = use(params);
   const router = useRouter();
   const { toast } = useToast();
+  const { language, tr } = useLanguage();
   const { getPermissionsForWallet } = useWalletContext();
 
   const [transaction, setTransaction] = useState<Transaction | null>(null);
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
 
   const txWalletId = transaction?.walletId?._id;
   const txPermissions = getPermissionsForWallet(txWalletId);
@@ -220,27 +228,48 @@ export default function TransactionDetailPage({
   };
 
   const fetchTransactionAndWallets = async () => {
+    setLoading(true);
+    setError("");
+    setErrorStatus(null);
     try {
       const [txRes, walletRes, rateRes] = await Promise.all([
-        fetch(`/api/finance/transactions/${id}`),
+        fetch(`/api/finance/transactions/${id}`, { cache: "no-store" }),
         fetch("/api/finance/wallets"),
         fetch("/api/finance/exchange-rates").catch(() => null),
       ]);
 
       if (!txRes.ok) {
-        setError("Transaction not found");
+        const errData = await txRes.json().catch(() => null);
+        setErrorStatus(txRes.status);
+        if (txRes.status === 403) {
+          setError(errData?.error || "You do not have permission to view this transaction.");
+        } else if (txRes.status === 401) {
+          setError("Your session has expired. Please sign in again.");
+        } else if (txRes.status === 400) {
+          setError(errData?.error || "Invalid transaction ID");
+        } else if (txRes.status === 404) {
+          setError(errData?.error || "Transaction not found");
+        } else {
+          setError(errData?.error || "Failed to load transaction");
+        }
         return;
       }
 
       const txData = await txRes.json();
-      const walletData = await walletRes.json();
+      if (!txData?.transaction) {
+        setErrorStatus(404);
+        setError("Transaction not found");
+        return;
+      }
+
+      const walletData = walletRes.ok ? await walletRes.json().catch(() => ({})) : {};
 
       setTransaction(txData.transaction);
       setWallets(walletData.wallets ?? []);
 
       if (rateRes && rateRes.ok) {
-        const rateData = await rateRes.json();
-        if (rateData.rates) setRates(rateData.rates);
+        const rateData = await rateRes.json().catch(() => null);
+        if (rateData?.rates) setRates(rateData.rates);
       }
 
       if (txData.transaction?.date) {
@@ -248,6 +277,7 @@ export default function TransactionDetailPage({
         setTempDate(new Date(txData.transaction.date).toISOString().split("T")[0]);
       }
     } catch {
+      setErrorStatus(500);
       setError("Failed to load transaction");
     } finally {
       setLoading(false);
@@ -376,11 +406,11 @@ export default function TransactionDetailPage({
     if (!transaction) return;
     const num = parseFloat(payAmount.replace(/,/g, ""));
     if (isNaN(num) || num <= 0) {
-      toast("Please enter a valid amount greater than 0", "error");
+      toast(tr("Please enter a valid amount greater than 0", "Masukkan jumlah yang valid lebih dari 0"), "error");
       return;
     }
     if (!payWalletId) {
-      toast("Please select a wallet to pay from", "error");
+      toast(tr("Please select a wallet to pay from", "Pilih dompet terlebih dahulu"), "error");
       return;
     }
 
@@ -406,12 +436,12 @@ export default function TransactionDetailPage({
         const isLoan = isLoanCategory(transaction.category, transaction.subCategory);
         toast(
           isClaimableTx
-            ? "Receivable claimed into wallet"
+            ? tr("Receivable claimed into wallet", "Piutang berhasil diklaim ke dompet")
             : isReceivableTx
-            ? "Repayment collected into wallet"
+            ? tr("Repayment collected into wallet", "Pembayaran berhasil masuk ke dompet")
             : isLoan
-            ? "Loan return recorded successfully"
-            : "Debt payment recorded successfully",
+            ? tr("Loan return recorded successfully", "Pengembalian pinjaman berhasil dicatat")
+            : tr("Debt payment recorded successfully", "Pembayaran utang berhasil dicatat"),
           "success"
         );
         setIsPaymentModalOpen(false);
@@ -436,10 +466,10 @@ export default function TransactionDetailPage({
         }
       } else {
         const err = await res.json();
-        toast(err.error || "Failed to record payment", "error");
+        toast(err.error || tr("Failed to record payment", "Gagal mencatat pembayaran"), "error");
       }
     } catch {
-      toast("Network error recording payment", "error");
+      toast(tr("Network error recording payment", "Gangguan jaringan saat mencatat pembayaran"), "error");
     } finally {
       setSubmittingPayment(false);
     }
@@ -456,17 +486,17 @@ export default function TransactionDetailPage({
       if (res.ok) {
         const data = await res.json();
         setTransaction(data.transaction);
-        toast("Payment removed and balance restored", "info");
+        toast(tr("Payment removed and balance restored", "Pembayaran dihapus dan saldo dikembalikan"), "info");
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("transaction-added"));
         }
         router.refresh();
       } else {
         const err = await res.json();
-        toast(err.error || "Failed to delete payment", "error");
+        toast(err.error || tr("Failed to delete payment", "Gagal menghapus pembayaran"), "error");
       }
     } catch {
-      toast("Error deleting payment", "error");
+      toast(tr("Error deleting payment", "Terjadi kesalahan saat menghapus pembayaran"), "error");
     } finally {
       setDeletingPaymentId(null);
     }
@@ -485,7 +515,7 @@ export default function TransactionDetailPage({
     const evaluated = safeEvaluateMath(tempAmountRef.current);
     const num = parseFloat(evaluated);
     if (isNaN(num) || num <= 0) {
-      toast("Please enter a valid amount greater than 0", "error");
+      toast(tr("Please enter a valid amount greater than 0", "Masukkan jumlah yang valid lebih dari 0"), "error");
       return;
     }
 
@@ -499,17 +529,17 @@ export default function TransactionDetailPage({
       if (res.ok) {
         const data = await res.json();
         setTransaction(data.transaction);
-        toast("Amount updated", "success");
+        toast(tr("Amount updated", "Jumlah diperbarui"), "success");
         setIsAmountModalOpen(false);
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("transaction-added"));
         }
         router.refresh();
       } else {
-        toast("Failed to update amount", "error");
+        toast(tr("Failed to update amount", "Gagal memperbarui jumlah"), "error");
       }
     } catch {
-      toast("Error updating amount", "error");
+      toast(tr("Error updating amount", "Terjadi kesalahan saat memperbarui jumlah"), "error");
     }
   };
 
@@ -528,17 +558,17 @@ export default function TransactionDetailPage({
       if (res.ok) {
         const data = await res.json();
         setTransaction(data.transaction);
-        toast("Category updated", "success");
+        toast(tr("Category updated", "Kategori diperbarui"), "success");
         setIsCategoryModalOpen(false);
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("transaction-added"));
         }
         router.refresh();
       } else {
-        toast("Failed to update category", "error");
+        toast(tr("Failed to update category", "Gagal memperbarui kategori"), "error");
       }
     } catch {
-      toast("Error updating category", "error");
+      toast(tr("Error updating category", "Terjadi kesalahan saat memperbarui kategori"), "error");
     }
   };
 
@@ -554,17 +584,17 @@ export default function TransactionDetailPage({
       if (res.ok) {
         const data = await res.json();
         setTransaction(data.transaction);
-        toast("Date updated", "success");
+        toast(tr("Date updated", "Tanggal diperbarui"), "success");
         setIsDatePickerOpen(false);
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("transaction-added"));
         }
         router.refresh();
       } else {
-        toast("Failed to update date", "error");
+        toast(tr("Failed to update date", "Gagal memperbarui tanggal"), "error");
       }
     } catch {
-      toast("Error updating date", "error");
+      toast(tr("Error updating date", "Terjadi kesalahan saat memperbarui tanggal"), "error");
     }
   };
 
@@ -629,11 +659,11 @@ export default function TransactionDetailPage({
     const evaluated = safeEvaluateMath(editRawAmountRef.current);
     const num = parseFloat(evaluated.replace(/,/g, ""));
     if (isNaN(num) || num <= 0) {
-      toast("Please enter a valid amount greater than 0", "error");
+      toast(tr("Please enter a valid amount greater than 0", "Masukkan jumlah yang valid lebih dari 0"), "error");
       return;
     }
     if (!editCategory) {
-      toast("Please select a category", "error");
+      toast(tr("Please select a category", "Pilih kategori terlebih dahulu"), "error");
       return;
     }
 
@@ -667,7 +697,7 @@ export default function TransactionDetailPage({
       if (res.ok) {
         const data = await res.json();
         setTransaction(data.transaction);
-        toast("Transaction updated", "success");
+        toast(tr("Transaction updated", "Transaksi diperbarui"), "success");
         setIsEditModalOpen(false);
         fetchDescriptions();
         if (typeof window !== "undefined") {
@@ -676,10 +706,10 @@ export default function TransactionDetailPage({
         router.refresh();
       } else {
         const err = await res.json();
-        toast(err.error || "Failed to update transaction", "error");
+        toast(err.error || tr("Failed to update transaction", "Gagal memperbarui transaksi"), "error");
       }
     } catch {
-      toast("Error updating transaction", "error");
+      toast(tr("Error updating transaction", "Terjadi kesalahan saat memperbarui transaksi"), "error");
     } finally {
       setSavingEdit(false);
     }
@@ -711,7 +741,7 @@ export default function TransactionDetailPage({
       });
 
       if (res.ok) {
-        toast("Transaction duplicated successfully", "success");
+        toast(tr("Transaction duplicated successfully", "Transaksi berhasil diduplikasi"), "success");
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("transaction-added"));
         }
@@ -720,10 +750,10 @@ export default function TransactionDetailPage({
         router.refresh();
       } else {
         const errData = await res.json();
-        toast(errData.error || "Failed to duplicate transaction", "error");
+        toast(errData.error || tr("Failed to duplicate transaction", "Gagal menduplikasi transaksi"), "error");
       }
     } catch {
-      toast("Error duplicating transaction", "error");
+      toast(tr("Error duplicating transaction", "Terjadi kesalahan saat menduplikasi transaksi"), "error");
     } finally {
       setDuplicating(false);
     }
@@ -737,17 +767,18 @@ export default function TransactionDetailPage({
         method: "DELETE",
       });
       if (res.ok) {
-        toast("Transaction deleted", "info");
+        invalidateCache("moneydocs_transactions");
+        toast(tr("Transaction deleted", "Transaksi dihapus"), "info");
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("transaction-added"));
         }
         router.push("/transactions");
         router.refresh();
       } else {
-        toast("Failed to delete transaction", "error");
+        toast(tr("Failed to delete transaction", "Gagal menghapus transaksi"), "error");
       }
     } catch {
-      toast("Error deleting transaction", "error");
+      toast(tr("Error deleting transaction", "Terjadi kesalahan saat menghapus transaksi"), "error");
     } finally {
       setDeleting(false);
       setIsDeleteOpen(false);
@@ -775,9 +806,9 @@ export default function TransactionDetailPage({
       d.getMonth() === yesterday.getMonth() &&
       d.getFullYear() === yesterday.getFullYear();
 
-    if (isToday) return "Today";
-    if (isYesterday) return "Yesterday";
-    return d.toLocaleDateString("en-US", {
+    if (isToday) return tr("Today", "Hari ini");
+    if (isYesterday) return tr("Yesterday", "Kemarin");
+    return d.toLocaleDateString(language === "id" ? "id-ID" : "en-US", {
       weekday: "long",
       day: "numeric",
       month: "short",
@@ -788,42 +819,139 @@ export default function TransactionDetailPage({
   if (loading) {
     return (
       <PageLoading
-        title="Loading Transaction..."
-        subtitle="Fetching transaction details"
+        title={tr("Loading Transaction...", "Memuat Transaksi...")}
+        subtitle={tr("Fetching transaction details", "Mengambil detail transaksi")}
       />
     );
   }
 
-  if (error || !transaction) {
+  if (errorStatus === 403 || (transaction && !canReadTx)) {
     return (
-      <div className="py-20 text-white p-6 flex flex-col items-center justify-center text-center">
-        <p className="text-red-400 font-semibold mb-4">{error || "Not found"}</p>
-        <button
-          onClick={() => router.push("/transactions")}
-          className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-sm font-bold"
+      <div className="relative min-h-[70dvh] w-full flex items-center justify-center px-4 py-10">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden flex items-center justify-center"
         >
-          Back to transactions
-        </button>
+          <div className="w-64 h-64 rounded-full blur-3xl opacity-15 bg-amber-500" />
+        </div>
+
+        <section className="money-card relative z-10 w-full max-w-md p-6 sm:p-8 text-center animate-fade-in">
+          <div className="mx-auto mb-5 w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400">
+            <Lock className="w-8 h-8" />
+          </div>
+
+          <p className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold tracking-wide bg-amber-500/10 border border-amber-500/20 text-amber-300 mb-4">
+            403 · Restricted
+          </p>
+
+          <h2 className="font-heading text-2xl font-bold tracking-tight text-slate-100 mb-2.5">
+            Access Restricted
+          </h2>
+          <p className="text-sm leading-relaxed text-slate-400 mb-7">
+            {error || "You do not have permission to view this transaction."}
+          </p>
+
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+            <button
+              onClick={() => router.push("/transactions")}
+              className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-6 py-3 rounded-xl font-semibold text-sm text-white transition-all duration-200 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] shadow-[0_8px_20px_-6px_var(--color-primary-glow)] active:scale-[0.98] cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back to Transactions
+            </button>
+          </div>
+        </section>
       </div>
     );
   }
 
-  if (transaction && !canReadTx) {
+  if (error || !transaction) {
+    const isServerError = errorStatus !== null && errorStatus >= 500;
+    const isAuthError = errorStatus === 401;
+    const statusLabel = isAuthError
+      ? "401 · Unauthorized"
+      : isServerError
+      ? "Connection Error"
+      : "404 · Not Found";
+    const heading = isAuthError
+      ? "Session expired"
+      : isServerError
+      ? "Couldn't load transaction"
+      : "Transaction not found";
+    const description = isAuthError
+      ? "Please sign in again to view this transaction."
+      : isServerError
+      ? "Something went wrong while fetching this transaction. Please try again."
+      : "This transaction may have been deleted, moved, or the link is no longer valid.";
+
     return (
-      <div className="py-20 text-white p-6 flex flex-col items-center justify-center text-center max-w-sm mx-auto">
-        <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 mb-4">
-          <Lock className="w-8 h-8" />
-        </div>
-        <h2 className="text-xl font-bold mb-2">Access Restricted</h2>
-        <p className="text-sm text-slate-400 mb-6">
-          You do not have permission to view this transaction.
-        </p>
-        <button
-          onClick={() => router.push("/transactions")}
-          className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-sm font-semibold transition-colors"
+      <div className="relative min-h-[70dvh] w-full flex items-center justify-center px-4 py-10">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden flex items-center justify-center"
         >
-          Back to transactions
-        </button>
+          <div
+            className="w-64 h-64 sm:w-80 sm:h-80 rounded-full blur-3xl opacity-15"
+            style={{
+              backgroundColor: isServerError ? "#f43f5e" : "var(--color-primary)",
+            }}
+          />
+        </div>
+
+        <section className="money-card relative z-10 w-full max-w-md p-6 sm:p-8 text-center animate-fade-in">
+          <div
+            className={`mx-auto mb-5 w-16 h-16 rounded-2xl flex items-center justify-center border ${
+              isServerError
+                ? "bg-rose-500/10 border-rose-500/25 text-rose-400"
+                : "bg-[var(--color-primary-subtle)] border-[var(--color-primary-border)] text-[var(--color-primary-light)]"
+            }`}
+          >
+            {isServerError ? (
+              <AlertTriangle className="w-8 h-8" />
+            ) : (
+              <Receipt className="w-8 h-8" />
+            )}
+          </div>
+
+          <p className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold tracking-wide bg-white/5 border border-white/10 text-slate-300 mb-4">
+            {statusLabel}
+          </p>
+
+          <h2 className="font-heading text-2xl font-bold tracking-tight text-slate-100 mb-2.5">
+            {heading}
+          </h2>
+
+          <p className="text-sm leading-relaxed text-slate-400 mb-7">
+            {description}
+          </p>
+
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+            {isServerError ? (
+              <button
+                onClick={fetchTransactionAndWallets}
+                className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-6 py-3 rounded-xl font-semibold text-sm text-white transition-all duration-200 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] shadow-[0_8px_20px_-6px_var(--color-primary-glow)] active:scale-[0.98] cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Try Again
+              </button>
+            ) : (
+              <button
+                onClick={() => router.push("/transactions")}
+                className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-6 py-3 rounded-xl font-semibold text-sm text-white transition-all duration-200 bg-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] shadow-[0_8px_20px_-6px_var(--color-primary-glow)] active:scale-[0.98] cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                Back to Transactions
+              </button>
+            )}
+
+            <button
+              onClick={() => (isServerError ? router.push("/transactions") : router.back())}
+              className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-5 py-3 rounded-xl font-semibold text-sm text-slate-300 bg-white/5 hover:bg-white/10 border border-white/10 transition-all duration-200 active:scale-[0.98] cursor-pointer"
+            >
+              {isServerError ? "Back to Transactions" : "Go Back"}
+            </button>
+          </div>
+        </section>
       </div>
     );
   }
@@ -870,7 +998,7 @@ export default function TransactionDetailPage({
               <button
                 onClick={() => setIsDuplicateOpen(true)}
                 className="w-9 h-9 rounded-full flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/5 transition-colors"
-                title="Duplicate transaction"
+                title={tr("Duplicate transaction", "Duplikasi transaksi")}
               >
                 <Copy className="w-5 h-5" />
               </button>
@@ -878,9 +1006,9 @@ export default function TransactionDetailPage({
 
             {/* 2. Share button (ignored per user request) */}
             <button
-              onClick={() => toast("Share link copied to clipboard", "info")}
+              onClick={() => toast(tr("Share link copied to clipboard", "Tautan berbagi disalin ke papan klip"), "info")}
               className="w-9 h-9 rounded-full flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/5 transition-colors"
-              title="Share"
+              title={tr("Share", "Bagikan")}
             >
               <Share2 className="w-5 h-5" />
             </button>
@@ -890,7 +1018,7 @@ export default function TransactionDetailPage({
               <button
                 onClick={openEditModal}
                 className="w-9 h-9 rounded-full flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/5 transition-colors"
-                title="Edit transaction"
+                title={tr("Edit transaction", "Ubah transaksi")}
               >
                 <Edit3 className="w-5 h-5" />
               </button>
@@ -980,12 +1108,12 @@ export default function TransactionDetailPage({
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h2 className="text-white text-xl font-medium tracking-tight group-hover:text-[var(--color-primary-light)] transition-colors">
-                        {getCategoryDisplayName(transaction.category, transaction.subCategory)}
+                        {translateCategoryName(getCategoryDisplayName(transaction.category, transaction.subCategory), language)}
                       </h2>
                       {hasCategoryIssue && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 animate-pulse">
                           <AlertTriangle className="w-3 h-3" />
-                          Category doesn't exist — Tap to fix
+                          {tr("Category doesn't exist — Tap to fix", "Kategori tidak ditemukan — Ketuk untuk perbaiki")}
                         </span>
                       )}
                       {transaction.eventName && (
@@ -1020,7 +1148,7 @@ export default function TransactionDetailPage({
                     {isFullyPaid && (
                       <span className="no-underline inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[var(--color-primary-subtle)] text-[var(--color-primary-light)] border border-[var(--color-primary-border)]">
                         <Check className="w-3.5 h-3.5" />
-                        <span>{isLoan ? "Fully Returned" : "Fully Paid"}</span>
+                        <span>{isLoan ? tr("Fully Returned", "Sudah Dikembalikan") : tr("Fully Paid", "Lunas")}</span>
                       </span>
                     )}
                   </div>
@@ -1068,12 +1196,12 @@ export default function TransactionDetailPage({
                   )}
                   <div className="flex items-center gap-2">
                     <span className="text-slate-200 text-sm font-normal">
-                      {transaction.walletId?.name || "No wallet assigned"}
+                      {transaction.walletId?.name || tr("No wallet assigned", "Belum ada dompet")}
                     </span>
                     {hasWalletIssue && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
                         <AlertTriangle className="w-2.5 h-2.5" />
-                        Tap to assign
+                        {tr("Tap to assign", "Ketuk untuk pilih")}
                       </span>
                     )}
                   </div>
@@ -1108,7 +1236,7 @@ export default function TransactionDetailPage({
                 <Users className="w-4 h-4" />
               </div>
               <div className="flex flex-wrap gap-1.5 items-center">
-                <span className="text-slate-400 text-xs mr-1">With:</span>
+                <span className="text-slate-400 text-xs mr-1">{tr("With:", "Dengan:")}</span>
                 {(transaction.withPeople && transaction.withPeople.length > 0
                   ? transaction.withPeople
                   : [transaction.debtParty!]
@@ -1127,7 +1255,7 @@ export default function TransactionDetailPage({
           {/* Optional Note / Description */}
           {transaction.description && (
             <div className="pt-2 text-xs text-slate-400 border-t border-white/6">
-              <p className="font-semibold text-slate-300 mb-1">Note:</p>
+              <p className="font-semibold text-slate-300 mb-1">{tr("Note:", "Catatan:")}</p>
               <p className="whitespace-pre-wrap">{transaction.description}</p>
             </div>
           )}
@@ -1141,15 +1269,15 @@ export default function TransactionDetailPage({
                   <div className="flex items-center gap-1.5 font-bold text-slate-300">
                     <span>
                       {isReceivable
-                        ? "Collection Progress"
+                        ? tr("Collection Progress", "Progres Penagihan")
                         : isLoan
-                        ? "Loan Return Progress"
-                        : "Debt Repayment Progress"}
+                        ? tr("Loan Return Progress", "Progres Pengembalian")
+                        : tr("Debt Repayment Progress", "Progres Pelunasan Utang")}
                     </span>
                     {isFullyPaid && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--color-primary-subtle)] text-[var(--color-primary-light)] border border-[var(--color-primary-border)]">
                         <Check className="w-3 h-3" />
-                        <span>{isReceivable ? "Settled" : isLoan ? "Fully Returned" : "Fully Paid"}</span>
+                        <span>{isReceivable ? tr("Settled", "Lunas") : isLoan ? tr("Fully Returned", "Sudah Dikembalikan") : tr("Fully Paid", "Lunas")}</span>
                       </span>
                     )}
                   </div>
@@ -1178,13 +1306,13 @@ export default function TransactionDetailPage({
                 {/* Stats Below Bar */}
                 <div className="flex items-center justify-between text-[11px] text-slate-400 pt-0.5">
                   <span>
-                    {isClaimable ? "Claimed: " : isReceivable ? "Collected: " : isLoan ? "Returned: " : "Paid: "}
+                    {isClaimable ? tr("Claimed: ", "Diklaim: ") : isReceivable ? tr("Collected: ", "Tertagih: ") : isLoan ? tr("Returned: ", "Dikembalikan: ") : tr("Paid: ", "Dibayar: ")}
                     <strong className="text-white font-semibold">
                       {formatMoney(repaidAmount, transaction.currency)}
                     </strong>
                   </span>
                   <span>
-                    Remaining:{" "}
+                    {tr("Remaining:", "Sisa:")}{" "}
                     <strong
                       className={
                         remainingDebt > 0
@@ -1203,10 +1331,10 @@ export default function TransactionDetailPage({
                 <div className="p-4 rounded-2xl bg-gradient-to-r from-[var(--color-primary-subtle)] via-white/[0.02] to-transparent border border-[var(--color-primary-border)] space-y-2.5">
                   <div className="flex items-center gap-2 text-[var(--color-primary-light)]">
                     <Sparkles className="w-4 h-4 flex-shrink-0" />
-                    <p className="text-xs font-bold">Debt Fully Repaid!</p>
+                    <p className="text-xs font-bold">{tr("Debt Fully Repaid!", "Utang Sudah Lunas!")}</p>
                   </div>
                   <p className="text-[11px] text-slate-300">
-                    Debt is fully paid. Convert it to a standard expense transaction.
+                    {tr("Debt is fully paid. Convert it to a standard expense transaction.", "Utang sudah lunas. Konversi menjadi transaksi pengeluaran standar.")}
                   </p>
                   <button
                     type="button"
@@ -1214,7 +1342,7 @@ export default function TransactionDetailPage({
                     className="w-full py-2.5 px-4 rounded-xl font-bold text-xs bg-[var(--color-primary)] hover:brightness-110 text-white transition-all flex items-center justify-center gap-2 shadow-lg shadow-[var(--color-primary-glow)] cursor-pointer active:scale-[0.99]"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>Convert to Expense Transaction</span>
+                    <span>{tr("Convert to Expense Transaction", "Konversi ke Transaksi Pengeluaran")}</span>
                   </button>
                 </div>
               )}
@@ -1224,10 +1352,10 @@ export default function TransactionDetailPage({
                 <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-white/[0.02] to-transparent border border-emerald-500/30 space-y-2.5">
                   <div className="flex items-center gap-2 text-emerald-400">
                     <Sparkles className="w-4 h-4 flex-shrink-0" />
-                    <p className="text-xs font-bold">Claimable Fully Claimed!</p>
+                    <p className="text-xs font-bold">{tr("Claimable Fully Claimed!", "Piutang Sudah Diklaim Penuh!")}</p>
                   </div>
                   <p className="text-[11px] text-slate-300">
-                    This claimable is fully claimed. Convert it to a standard income transaction.
+                    {tr("This claimable is fully claimed. Convert it to a standard income transaction.", "Piutang ini sudah diklaim penuh. Konversi menjadi transaksi pemasukan standar.")}
                   </p>
                   <button
                     type="button"
@@ -1235,7 +1363,7 @@ export default function TransactionDetailPage({
                     className="w-full py-2.5 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-900/30 cursor-pointer active:scale-[0.99]"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>Convert to Income Transaction</span>
+                    <span>{tr("Convert to Income Transaction", "Konversi ke Transaksi Pemasukan")}</span>
                   </button>
                 </div>
               )}
@@ -1261,22 +1389,22 @@ export default function TransactionDetailPage({
                     <span>
                       {isClaimable
                         ? isFullyPaid
-                          ? "Claim More"
-                          : "Claim Receivable"
+                          ? tr("Claim More", "Klaim Lagi")
+                          : tr("Claim Receivable", "Klaim Piutang")
                         : isFullyPaid
-                        ? "Collect More"
-                        : "Collect / Mark Repaid"}
+                        ? tr("Collect More", "Tagih Lagi")
+                        : tr("Collect / Mark Repaid", "Tagih / Tandai Lunas")}
                     </span>
                   </>
                 ) : isLoan ? (
                   <>
                     <HandCoins className="w-4 h-4" />
-                    <span>{isFullyPaid ? "Return More Money" : "Return Money"}</span>
+                    <span>{isFullyPaid ? tr("Return More Money", "Kembalikan Lagi") : tr("Return Money", "Kembalikan Uang")}</span>
                   </>
                 ) : (
                   <>
                     <CreditCard className="w-4 h-4" />
-                    <span>{isFullyPaid ? "Pay More Debt" : "Pay Debt"}</span>
+                    <span>{isFullyPaid ? tr("Pay More Debt", "Bayar Utang Lagi") : tr("Pay Debt", "Bayar Utang")}</span>
                   </>
                 )}
               </button>
@@ -1289,7 +1417,7 @@ export default function TransactionDetailPage({
             <div className="pt-1 pb-4 space-y-3">
               <div className="flex items-center justify-between border-t border-white/6 pt-4">
                 <h3 className="text-white text-sm font-bold flex items-center gap-2">
-                  <span>{isReceivable ? "Collection History" : isLoan ? "Loan Return History" : "Payment History"}</span>
+                  <span>{isReceivable ? tr("Collection History", "Riwayat Penagihan") : isLoan ? tr("Loan Return History", "Riwayat Pengembalian") : tr("Payment History", "Riwayat Pembayaran")}</span>
                   <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-slate-400">
                     {(transaction.debtPayments || []).length}
                   </span>
@@ -1298,14 +1426,17 @@ export default function TransactionDetailPage({
 
               {!transaction.debtPayments || transaction.debtPayments.length === 0 ? (
                 <div className="p-4 rounded-2xl bg-[#141519] border border-white/6 text-center text-xs text-slate-500">
-                  No {isReceivable ? "collections" : "payments"} recorded yet. Tap &ldquo;{isReceivable ? "Collect / Mark Repaid" : isLoan ? "Return Money" : "Pay Debt"}&rdquo; above to log it.
+                  {tr(
+                    `No ${isReceivable ? "collections" : "payments"} recorded yet. Tap "${isReceivable ? "Collect / Mark Repaid" : isLoan ? "Return Money" : "Pay Debt"}" above to log it.`,
+                    `Belum ada ${isReceivable ? "penagihan" : "pembayaran"} tercatat. Ketuk "${isReceivable ? "Tagih / Tandai Lunas" : isLoan ? "Kembalikan Uang" : "Bayar Utang"}" di atas untuk mencatatnya.`
+                  )}
                 </div>
               ) : (
                 <div className="space-y-2">
                   {transaction.debtPayments.map((payment, idx) => {
                     const isDeleting = deletingPaymentId === String(payment._id);
                     const pDate = new Date(payment.date);
-                    const formattedDate = pDate.toLocaleDateString("en-US", {
+                    const formattedDate = pDate.toLocaleDateString(language === "id" ? "id-ID" : "en-US", {
                       day: "numeric",
                       month: "short",
                       year: "numeric",
@@ -1321,14 +1452,14 @@ export default function TransactionDetailPage({
                           </div>
                           <div className="min-w-0">
                             <p className="text-white text-sm font-semibold truncate">
-                              {payment.note || (isReceivable ? "Repayment collected" : isLoan ? "Loan return" : "Debt payment")}
+                              {payment.note || (isReceivable ? tr("Repayment collected", "Piutang ditagih") : isLoan ? tr("Loan return", "Pengembalian pinjaman") : tr("Debt payment", "Pembayaran utang"))}
                             </p>
                             <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5 flex-wrap">
                               <span>{formattedDate}</span>
                               {payment.walletName && (
                                 <>
                                   <span>•</span>
-                                  <span className="text-slate-300">{isReceivable ? "to" : "from"} {payment.walletName}</span>
+                                  <span className="text-slate-300">{isReceivable ? tr("to", "ke") : tr("from", "dari")} {payment.walletName}</span>
                                 </>
                               )}
                             </div>
@@ -1460,7 +1591,7 @@ export default function TransactionDetailPage({
                 >
                   <X className="w-6 h-6" />
                 </button>
-                <h2 className="text-white text-lg font-bold">Edit transaction</h2>
+                <h2 className="text-white text-lg font-bold">{tr("Edit transaction", "Ubah transaksi")}</h2>
               </div>
 
               {/* Form Rows matching Picture 3 — scrollable body */}
@@ -1480,7 +1611,7 @@ export default function TransactionDetailPage({
                         onClick={() => setEditWalletDropdownOpen((v) => !v)}
                         className="flex items-center gap-1 text-[var(--color-primary-light)] hover:text-white text-xs font-semibold cursor-pointer transition-colors"
                       >
-                        <span>Change</span>
+                        <span>{tr("Change", "Ubah")}</span>
                         <ChevronDown
                           className={`w-3.5 h-3.5 transition-transform duration-200 ${
                             editWalletDropdownOpen ? "rotate-180" : ""
@@ -2028,7 +2159,7 @@ export default function TransactionDetailPage({
               className="relative z-10 w-full max-w-lg mx-auto bg-[#181920] border-t border-white/10 rounded-t-3xl p-6 shadow-2xl space-y-5"
             >
               <div className="flex items-center justify-between border-b border-white/8 pb-3">
-                <h3 className="text-white text-base font-bold">Duplicate transaction</h3>
+                <h3 className="text-white text-base font-bold">{tr("Duplicate transaction", "Duplikasi transaksi")}</h3>
                 <button
                   onClick={() => setIsDuplicateOpen(false)}
                   className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-slate-400 hover:text-white"
@@ -2040,13 +2171,13 @@ export default function TransactionDetailPage({
               {/* Duplicate Details Summary */}
               <div className="p-4 rounded-2xl bg-[#121318] border border-white/6 space-y-2">
                 <div className="flex items-center justify-between text-xs text-slate-400">
-                  <span>Category</span>
+                  <span>{tr("Category", "Kategori")}</span>
                   <span className="text-white font-semibold">
-                    {getCategoryDisplayName(transaction.category, transaction.subCategory)}
+                    {translateCategoryName(getCategoryDisplayName(transaction.category, transaction.subCategory), language)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-xs text-slate-400">
-                  <span>Amount</span>
+                  <span>{tr("Amount", "Jumlah")}</span>
                   <span
                     className={`font-bold ${
                       isIncome ? "text-sky-400" : isExpense ? "text-red-400" : "text-amber-400"
@@ -2056,7 +2187,7 @@ export default function TransactionDetailPage({
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-xs text-slate-400">
-                  <span>Wallet</span>
+                  <span>{tr("Wallet", "Dompet")}</span>
                   <span className="text-white font-semibold">
                     {transaction.walletId?.name || "Cash"}
                   </span>
@@ -2065,7 +2196,7 @@ export default function TransactionDetailPage({
 
               {/* Date with Left/Right Date Change */}
               <div>
-                <p className="text-xs text-slate-400 mb-2 font-medium">Select Duplicate Date</p>
+                <p className="text-xs text-slate-400 mb-2 font-medium">{tr("Select Duplicate Date", "Pilih Tanggal Duplikasi")}</p>
                 <div className="flex items-center justify-between bg-[#1f2029] rounded-2xl p-2.5 border border-white/8">
                   <button
                     onClick={() => handleDateShiftDuplicate(-1)}
@@ -2075,7 +2206,7 @@ export default function TransactionDetailPage({
                   </button>
 
                   <span className="text-[var(--color-primary-light)] font-semibold text-sm">
-                    {duplicateDate.toLocaleDateString("en-GB", {
+                    {duplicateDate.toLocaleDateString(language === "id" ? "id-ID" : "en-GB", {
                       weekday: "long",
                       day: "2-digit",
                       month: "2-digit",
@@ -2099,7 +2230,7 @@ export default function TransactionDetailPage({
                   onClick={() => setIsDuplicateOpen(false)}
                   className="w-full py-3 rounded-2xl bg-white/5 hover:bg-white/10 text-slate-300 text-sm font-semibold transition-colors"
                 >
-                  Cancel
+                  {tr("Cancel", "Batal")}
                 </button>
                 <button
                   type="button"
@@ -2108,7 +2239,7 @@ export default function TransactionDetailPage({
                   className="w-full py-3 rounded-2xl bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white text-sm font-bold transition-all shadow-lg disabled:opacity-50"
                   style={{ boxShadow: "0 4px 14px var(--color-primary-glow)" }}
                 >
-                  {duplicating ? "Duplicating…" : "Confirm Duplicate"}
+                  {duplicating ? tr("Duplicating…", "Menduplikasi…") : tr("Confirm Duplicate", "Konfirmasi Duplikasi")}
                 </button>
               </div>
             </motion.div>
@@ -2137,10 +2268,12 @@ export default function TransactionDetailPage({
                 <AlertTriangle className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-white text-base font-bold">Delete transaction?</h3>
+                <h3 className="text-white text-base font-bold">{tr("Delete transaction?", "Hapus transaksi?")}</h3>
                 <p className="text-slate-400 text-xs mt-1">
-                  This transaction will be permanently removed and your wallet balance will be
-                  rolled back.
+                  {tr(
+                    "This transaction will be permanently removed and your wallet balance will be rolled back.",
+                    "Transaksi ini akan dihapus permanen dan saldo dompet Anda akan dikembalikan."
+                  )}
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-3 pt-2">
@@ -2149,7 +2282,7 @@ export default function TransactionDetailPage({
                   onClick={() => setIsDeleteOpen(false)}
                   className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-semibold transition-colors"
                 >
-                  Cancel
+                  {tr("Cancel", "Batal")}
                 </button>
                 <button
                   type="button"
@@ -2157,7 +2290,7 @@ export default function TransactionDetailPage({
                   disabled={deleting}
                   className="w-full py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-colors shadow-lg shadow-red-600/30 disabled:opacity-50"
                 >
-                  {deleting ? "Deleting…" : "Delete"}
+                  {deleting ? tr("Deleting…", "Menghapus…") : tr("Delete", "Hapus")}
                 </button>
               </div>
             </motion.div>
@@ -2189,7 +2322,7 @@ export default function TransactionDetailPage({
                       <X className="w-6 h-6" />
                     </button>
                     <h2 className="text-white text-lg font-bold">
-                      {isClaimable ? "Claim Receivable" : isReceivable ? "Collect / Mark Repaid" : isLoan ? "Return Money" : "Pay Debt"}
+                      {isClaimable ? tr("Claim Receivable", "Klaim Piutang") : isReceivable ? tr("Collect / Mark Repaid", "Tagih / Tandai Lunas") : isLoan ? tr("Return Money", "Kembalikan Uang") : tr("Pay Debt", "Bayar Utang")}
                     </h2>
                   </div>
 
@@ -2199,7 +2332,7 @@ export default function TransactionDetailPage({
                     disabled={submittingPayment}
                     className="text-sm font-bold text-[var(--color-primary-light)] hover:text-white active:scale-95 transition-all disabled:opacity-50 cursor-pointer px-3 py-1.5 rounded-xl bg-[var(--color-primary-subtle)] border border-[var(--color-primary-border)]"
                   >
-                    {submittingPayment ? "SAVING…" : "SAVE"}
+                    {submittingPayment ? tr("SAVING…", "MENYIMPAN…") : tr("SAVE", "SIMPAN")}
                   </button>
                 </div>
 
@@ -2213,14 +2346,14 @@ export default function TransactionDetailPage({
                       <div className="min-w-0">
                         <p className="text-white font-bold text-sm truncate">{partyName}</p>
                         <p className="text-[11px] text-slate-400">
-                          {isClaimable ? "Payer / Source" : isReceivable ? "Borrower" : isLoan ? "Lender" : "Creditor"}
+                          {isClaimable ? tr("Payer / Source", "Pembayar / Sumber") : isReceivable ? tr("Borrower", "Peminjam") : isLoan ? tr("Lender", "Pemberi Pinjaman") : tr("Creditor", "Kreditur")}
                         </p>
                       </div>
                     </div>
 
                     <div className="text-right flex-shrink-0 pl-2">
                       <p className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
-                        Remaining
+                        {tr("Remaining", "Sisa")}
                       </p>
                       <p className="text-white font-extrabold text-base tracking-tight">
                         {formatMoney(remainingDebt, transaction.currency)}
@@ -2231,7 +2364,7 @@ export default function TransactionDetailPage({
                   {/* PAID FROM / RETURN FROM section */}
                   <div className="space-y-2">
                     <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1">
-                      {isReceivable ? "Deposit Into" : isLoan ? "Return From" : "Paid From"}
+                      {isReceivable ? tr("Deposit Into", "Setor Ke") : isLoan ? tr("Return From", "Kembalikan Dari") : tr("Paid From", "Dibayar Dari")}
                     </p>
 
                     <div className="relative" ref={payWalletDropdownRef}>
@@ -2482,8 +2615,8 @@ export default function TransactionDetailPage({
                   }}
                 >
                   {submittingPayment
-                    ? "Recording…"
-                    : `Confirm ${isLoan ? "Return" : "Payment"} (${formatMoney(
+                    ? tr("Recording…", "Mencatat…")
+                    : `${tr("Confirm", "Konfirmasi")} ${isLoan ? tr("Return", "Pengembalian") : tr("Payment", "Pembayaran")} (${formatMoney(
                         parseFloat(payAmount.replace(/,/g, "") || "0") || 0,
                         transaction.currency
                       )})`}
@@ -2494,7 +2627,7 @@ export default function TransactionDetailPage({
               <CustomKeypadDrawer
                 isOpen={isPayKeypadOpen}
                 onClose={() => setIsPayKeypadOpen(false)}
-                title="Amount"
+                title={tr("Amount", "Jumlah")}
                 currencyCode={getCurrencyDisplayCode(transaction.currency)}
                 displayValue={formatPayDisplayAmount(payAmount) || "0"}
                 value={payAmount.replace(/,/g, "")}
@@ -2525,7 +2658,7 @@ export default function TransactionDetailPage({
                       className="flex-1 py-3.5 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] disabled:opacity-50 text-center cursor-pointer"
                       style={{ boxShadow: "0 6px 16px var(--color-primary-glow)" }}
                     >
-                      {submittingPayment ? "Recording…" : `Confirm ${isLoan ? "Return" : "Payment"}`}
+                      {submittingPayment ? tr("Recording…", "Mencatat…") : `${tr("Confirm", "Konfirmasi")} ${isLoan ? tr("Return", "Pengembalian") : tr("Payment", "Pembayaran")}`}
                     </button>
                   </div>
                 }
@@ -2542,7 +2675,7 @@ export default function TransactionDetailPage({
           transaction={transaction as any}
           onConverted={(updatedTx) => {
             setTransaction(updatedTx);
-            toast("Debt successfully converted to expense transaction!", "success");
+            toast(tr("Debt successfully converted to expense transaction!", "Utang berhasil dikonversi menjadi transaksi pengeluaran!"), "success");
             if (typeof window !== "undefined") {
               window.dispatchEvent(new Event("transaction-added"));
             }
@@ -2558,7 +2691,7 @@ export default function TransactionDetailPage({
           transaction={transaction as any}
           onConverted={(updatedTx) => {
             setTransaction(updatedTx);
-            toast("Claimable successfully converted to income transaction!", "success");
+            toast(tr("Claimable successfully converted to income transaction!", "Piutang berhasil dikonversi menjadi transaksi pemasukan!"), "success");
             if (typeof window !== "undefined") {
               window.dispatchEvent(new Event("transaction-added"));
             }

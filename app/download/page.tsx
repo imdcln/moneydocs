@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
+import { getServerLanguage } from "@/lib/i18n-server";
+import { trByLang } from "@/lib/i18n";
 
 export const metadata: Metadata = {
   title: "Download — Money Docs",
   description: "Download the Money Docs app for Android.",
 };
 
-export default function DownloadPage() {
+export default async function DownloadPage() {
+  const lang = await getServerLanguage();
   // ─── Update this URL after uploading your APK ──────────────────────────────
   // After you build the APK with Android Studio and upload it to Google Drive
   // (or anywhere), paste the direct download link here.
@@ -25,8 +28,11 @@ export default function DownloadPage() {
         Money Docs
       </h1>
       <p className="text-slate-400 text-center text-sm mb-10 max-w-xs">
-        Personal finance &amp; debt tracker — manage wallets, budgets and
-        transactions in one place.
+        {trByLang(
+          lang,
+          "Personal finance & debt tracker — manage wallets, budgets and transactions in one place.",
+          "Pelacak keuangan & utang pribadi — kelola dompet, anggaran, dan transaksi di satu tempat."
+        )}
       </p>
 
       {/* Download card */}
@@ -53,11 +59,11 @@ export default function DownloadPage() {
               download="money-docs.apk"
               className="shrink-0 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 transition-all text-sm font-semibold text-black"
             >
-              Download
+              {trByLang(lang, "Download", "Unduh")}
             </a>
           ) : (
             <span className="shrink-0 px-4 py-2 rounded-xl bg-slate-700/60 text-slate-400 text-sm font-semibold cursor-not-allowed">
-              Soon
+              {trByLang(lang, "Soon", "Segera")}
             </span>
           )}
         </div>
@@ -73,10 +79,12 @@ export default function DownloadPage() {
           </div>
           <div className="flex-1">
             <p className="font-semibold text-sm">iOS</p>
-            <p className="text-xs text-slate-400">Coming later · needs Mac to build</p>
+            <p className="text-xs text-slate-400">
+              {trByLang(lang, "Coming later · needs Mac to build", "Hadir nanti · memerlukan Mac untuk build")}
+            </p>
           </div>
           <span className="shrink-0 px-4 py-2 rounded-xl bg-slate-700/60 text-slate-400 text-sm font-semibold cursor-not-allowed">
-            Soon
+            {trByLang(lang, "Soon", "Segera")}
           </span>
         </div>
       </div>
@@ -84,15 +92,23 @@ export default function DownloadPage() {
       {/* Install instructions */}
       <div className="mt-8 w-full max-w-sm bg-[#13141a] border border-white/8 rounded-2xl p-5">
         <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">
-          How to install (Android)
+          {trByLang(lang, "How to install (Android)", "Cara memasang (Android)")}
         </p>
         <ol className="flex flex-col gap-3">
-          {[
-            'Tap \u201cDownload\u201d above to get the APK file',
-            'Open your Downloads folder and tap the file',
-            'If prompted, tap "Install anyway" or allow unknown sources',
-            "Done — Money Docs appears on your home screen",
-          ].map((step, i) => (
+          {(lang === "id"
+            ? [
+                "Ketuk “Unduh” di atas untuk mendapatkan file APK",
+                "Buka folder Unduhan Anda dan ketuk file tersebut",
+                "Jika diminta, ketuk \"Tetap instal\" atau izinkan sumber tidak dikenal",
+                "Selesai — Money Docs muncul di layar utama Anda",
+              ]
+            : [
+                'Tap \u201cDownload\u201d above to get the APK file',
+                'Open your Downloads folder and tap the file',
+                'If prompted, tap "Install anyway" or allow unknown sources',
+                "Done — Money Docs appears on your home screen",
+              ]
+          ).map((step, i) => (
             <li key={i} className="flex items-start gap-3 text-sm text-slate-300">
               <span className="shrink-0 w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-400 text-xs font-bold flex items-center justify-center mt-0.5">
                 {i + 1}
@@ -105,7 +121,7 @@ export default function DownloadPage() {
 
       {/* Footer */}
       <p className="mt-10 text-xs text-slate-600 text-center">
-        Money Docs · <a href="/" className="underline underline-offset-2 hover:text-slate-400 transition-colors">Open web app</a>
+        Money Docs · <a href="/" className="underline underline-offset-2 hover:text-slate-400 transition-colors">{trByLang(lang, "Open web app", "Buka aplikasi web")}</a>
       </p>
     </div>
   );

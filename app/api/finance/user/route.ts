@@ -48,6 +48,7 @@ export async function GET() {
         })),
         emailOtpEnabled: Boolean(user.emailOtpEnabled),
         baseCurrency: user.baseCurrency || "IDR",
+        language: user.language === "id" ? "id" : "en",
         hasCompletedOnboarding: Boolean(user.hasCompletedOnboarding),
         profileColor: user.profileColor || "from-pink-500 to-rose-400",
       },
@@ -67,7 +68,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { baseCurrency, hasCompletedOnboarding, name, profileColor, image } = await req.json();
+    const { baseCurrency, hasCompletedOnboarding, name, profileColor, image, language } = await req.json();
 
     await connectDB();
     const user = await User.findOne({ email: session.user.email });
@@ -76,6 +77,7 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (baseCurrency) user.baseCurrency = baseCurrency;
+    if (language === "en" || language === "id") user.language = language;
     if (typeof hasCompletedOnboarding === "boolean") {
       user.hasCompletedOnboarding = hasCompletedOnboarding;
     }
@@ -147,6 +149,7 @@ export async function PATCH(req: NextRequest) {
         authProvider,
         isVerified,
         baseCurrency: user.baseCurrency,
+        language: user.language === "id" ? "id" : "en",
         hasCompletedOnboarding: user.hasCompletedOnboarding,
         profileColor: user.profileColor,
       },

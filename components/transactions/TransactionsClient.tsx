@@ -63,6 +63,8 @@ import {
   type ViewMode,
   type PeriodTabOption,
 } from "@/lib/periodTabs";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateCategoryName } from "@/lib/i18n";
 
 const ShareWalletModal = dynamic(() => import("@/components/admin/ShareWalletModal"));
 const OnboardingSpotlight = dynamic(() => import("@/components/transactions/OnboardingSpotlight"));
@@ -97,6 +99,37 @@ const ONBOARDING_STEPS: SpotlightStep[] = [
     title: "Activity Feed & Actions",
     description:
       "🎯 Your transactions are categorized automatically. Issue warnings highlight items needing attention. Use the ⋯ menu to transfer funds or bulk-manage entries.",
+    preferredPlacement: "bottom",
+  },
+];
+
+const ONBOARDING_STEPS_ID: SpotlightStep[] = [
+  {
+    targetId: "spotlight-balance-section",
+    title: "Saldo Dompet & Mata Uang",
+    description:
+      "💎 Pantau total saldo gabungan dari semua dompet Anda. Ketuk pil mata uang untuk langsung mengganti mata uang tampilan dengan kurs real-time.",
+    preferredPlacement: "bottom",
+  },
+  {
+    targetId: "spotlight-period-tabs",
+    title: "Navigasi Rentang Waktu",
+    description:
+      "⚡ Jelajahi bulan, kuartal, atau minggu. Lacak riwayat keuangan atau periksa rencana pengeluaran mendatang dengan pemilih periode.",
+    preferredPlacement: "bottom",
+  },
+  {
+    targetId: "spotlight-cashflow-card",
+    title: "Arus Kas & Laporan Keuangan",
+    description:
+      "📊 Pantau tabungan bersih dengan metrik Pemasukan vs. Pengeluaran secara langsung. Ketuk 'Lihat laporan periode ini' untuk membuka analitik detail.",
+    preferredPlacement: "bottom",
+  },
+  {
+    targetId: "spotlight-transactions-list",
+    title: "Daftar Aktivitas & Aksi",
+    description:
+      "🎯 Transaksi Anda dikategorikan secara otomatis. Peringatan menandai item yang perlu perhatian. Gunakan menu ⋯ untuk transfer dana atau kelola massal.",
     preferredPlacement: "bottom",
   },
 ];
@@ -159,6 +192,7 @@ export default function TransactionsClient({
 }: TransactionsClientProps) {
   const router = useRouter();
   const { toast } = useToast();
+  const { language, tr } = useLanguage();
 
   const {
     wallets,
@@ -195,7 +229,7 @@ export default function TransactionsClient({
   const [userCurrency, setUserCurrency] = useState(initialUserCurrency || "IDR");
   const [rates, setRates] = useState<Record<string, number>>(initialRates || {});
 
-  const periodTabs = useMemo(() => generatePeriodTabs(timeRangeUnit), [timeRangeUnit]);
+  const periodTabs = useMemo(() => generatePeriodTabs(timeRangeUnit, language), [timeRangeUnit, language]);
   const activeTabRef = useRef<HTMLButtonElement>(null);
   const tabsContainerRef = useRef<HTMLDivElement>(null);
 
@@ -352,7 +386,9 @@ export default function TransactionsClient({
       setLoading(true);
     }
     try {
-      const res = await fetch("/api/finance/transactions?limit=1000&noCount=1");
+      const res = await fetch("/api/finance/transactions?limit=1000&noCount=1", {
+        cache: "no-store",
+      });
       const data = await res.json();
       const txList = data.transactions ?? [];
       setTransactions(txList);
@@ -936,11 +972,11 @@ export default function TransactionsClient({
     const evaluated = safeEvaluateMath(collectAmount);
     const numAmt = Number(evaluated);
     if (isNaN(numAmt) || !isFinite(numAmt) || numAmt <= 0) {
-      toast("Enter a valid repayment amount.", "error");
+      toast(tr("Enter a valid repayment amount.", "Masukkan jumlah pembayaran yang valid."), "error");
       return;
     }
     if (!collectWalletId) {
-      toast("Select a wallet to receive the repayment.", "error");
+      toast(tr("Select a wallet to receive the repayment.", "Pilih dompet untuk menerima pembayaran."), "error");
       return;
     }
     const isClaimable = isClaimableCategory(collectingTx.category, collectingTx.subCategory);
@@ -953,12 +989,12 @@ export default function TransactionsClient({
           amount: numAmt,
           walletId: collectWalletId,
           date: new Date().toISOString(),
-          note: collectNote.trim() || (isClaimable ? "Receivable claimed" : "Receivable collected"),
+          note: collectNote.trim() || (isClaimable ? tr("Receivable claimed", "Piutang diklaim") : tr("Receivable collected", "Piutang ditagih")),
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        toast(data.error || "Failed to collect repayment.", "error");
+        toast(data.error || tr("Failed to collect repayment.", "Gagal menagih pembayaran."), "error");
         return;
       }
       if (data.transaction) {
@@ -967,7 +1003,12 @@ export default function TransactionsClient({
         );
       }
       await refreshWallets();
-      toast(isClaimable ? "Receivable claimed into wallet!" : "Repayment collected into wallet!", "success");
+      toast(
+        isClaimable
+          ? tr("Receivable claimed into wallet!", "Piutang berhasil diklaim ke dompet!")
+          : tr("Repayment collected into wallet!", "Pembayaran berhasil masuk ke dompet!"),
+        "success"
+      );
       setCollectingTx(null);
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("transaction-added"));
@@ -985,7 +1026,7 @@ export default function TransactionsClient({
         }
       }
     } catch {
-      toast("Network error while collecting repayment.", "error");
+      toast(tr("Network error while collecting repayment.", "Gangguan jaringan saat menagih pembayaran."), "error");
     } finally {
       setSubmittingCollect(false);
     }
@@ -1005,13 +1046,14 @@ export default function TransactionsClient({
       date.getMonth() === yesterday.getMonth() &&
       date.getFullYear() === yesterday.getFullYear();
 
+    const locale = language === "id" ? "id-ID" : "en-US";
     const dayName = isToday
-      ? "Today"
+      ? tr("Today", "Hari ini")
       : isYesterday
-      ? "Yesterday"
-      : date.toLocaleDateString("en-US", { weekday: "long" });
+      ? tr("Yesterday", "Kemarin")
+      : date.toLocaleDateString(locale, { weekday: "long" });
 
-    const monthYear = date.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+    const monthYear = date.toLocaleDateString(locale, { month: "long", year: "numeric" });
     return { dayNumber: String(date.getDate()).padStart(2, "0"), dayName, monthYear };
   };
 
@@ -1021,7 +1063,7 @@ export default function TransactionsClient({
     try {
       await fetch("/api/finance/wallets/sync", { method: "POST" }).catch(() => {});
       await Promise.all([fetchTransactions(), fetchWallets()]);
-      setSyncToast("Data synchronized successfully!");
+      setSyncToast(tr("Data synchronized successfully!", "Data berhasil disinkronkan!"));
       setTimeout(() => setSyncToast(null), 3000);
     } finally {
       setIsSyncing(false);
@@ -1050,13 +1092,13 @@ export default function TransactionsClient({
         router.refresh();
         toast(
           deletedCount === 1
-            ? "Transaction deleted — balances & budgets updated"
-            : `${deletedCount} transactions deleted — balances & budgets updated`,
+            ? tr("Transaction deleted — balances & budgets updated", "Transaksi dihapus — saldo & anggaran diperbarui")
+            : tr(`${deletedCount} transactions deleted — balances & budgets updated`, `${deletedCount} transaksi dihapus — saldo & anggaran diperbarui`),
           "info"
         );
       }
     } catch {
-      toast("Failed to delete transactions", "error");
+      toast(tr("Failed to delete transactions", "Gagal menghapus transaksi"), "error");
     }
   };
 
@@ -1075,12 +1117,12 @@ export default function TransactionsClient({
           window.dispatchEvent(new Event("transaction-added"));
         }
         router.refresh();
-        toast("Receivable deleted — balances updated", "info");
+        toast(tr("Receivable deleted — balances updated", "Piutang dihapus — saldo diperbarui"), "info");
       } else {
-        toast("Failed to delete receivable", "error");
+        toast(tr("Failed to delete receivable", "Gagal menghapus piutang"), "error");
       }
     } catch {
-      toast("Failed to delete receivable", "error");
+      toast(tr("Failed to delete receivable", "Gagal menghapus piutang"), "error");
     } finally {
       setIsDeletingReceivable(false);
     }
@@ -1135,16 +1177,16 @@ export default function TransactionsClient({
             }}
             className="text-xs font-semibold text-slate-400 hover:text-white"
           >
-            Cancel
+            {tr("Cancel", "Batal")}
           </button>
           <span className="text-xs font-bold text-white">
-            {selectedTxIds.length} selected
+            {selectedTxIds.length} {tr("selected", "dipilih")}
           </span>
           <button
             onClick={toggleSelectAll}
             className="text-xs font-semibold text-[var(--color-primary-light)] hover:opacity-80"
           >
-            {selectedTxIds.length === filteredTransactions.length ? "Deselect All" : "Select All"}
+            {selectedTxIds.length === filteredTransactions.length ? tr("Deselect All", "Batal Pilih Semua") : tr("Select All", "Pilih Semua")}
           </button>
         </div>
       ) : (
@@ -1203,7 +1245,7 @@ export default function TransactionsClient({
                       >
                         <div className="flex items-center gap-3">
                           <CalendarIcon size={16} color="#94a3b8" />
-                          <span>Select time range</span>
+                          <span>{tr("Select time range", "Pilih rentang waktu")}</span>
                         </div>
                         <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
                       </button>
@@ -1225,7 +1267,17 @@ export default function TransactionsClient({
                                   : "text-slate-300 hover:bg-white/5"
                               }`}
                             >
-                              <span>{r === "DAY" ? "Day" : r === "WEEK" ? "Week" : r === "MONTH" ? "Month" : r === "QUARTER" ? "Quarter" : "Year"}</span>
+                              <span>
+                                {r === "DAY"
+                                  ? tr("Day", "Hari")
+                                  : r === "WEEK"
+                                  ? tr("Week", "Minggu")
+                                  : r === "MONTH"
+                                  ? tr("Month", "Bulan")
+                                  : r === "QUARTER"
+                                  ? tr("Quarter", "Kuartal")
+                                  : tr("Year", "Tahun")}
+                              </span>
                               {timeRangeUnit === r && <Check className="w-3.5 h-3.5" />}
                             </button>
                           ))}
@@ -1242,7 +1294,7 @@ export default function TransactionsClient({
                       className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-white/5 transition-colors text-left"
                     >
                       <Layers className="w-4 h-4 text-slate-400" />
-                      <span>{viewMode === "BY_DAY" ? "View by category" : "View by day"}</span>
+                      <span>{viewMode === "BY_DAY" ? tr("View by category", "Lihat per kategori") : tr("View by day", "Lihat per hari")}</span>
                     </button>
 
                     {/* 3. Adjust Balance */}
@@ -1256,7 +1308,7 @@ export default function TransactionsClient({
                         className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-white/5 transition-colors text-left"
                       >
                         <Sliders className="w-4 h-4 text-slate-400" />
-                        <span>Adjust Balance</span>
+                        <span>{tr("Adjust Balance", "Sesuaikan Saldo")}</span>
                       </button>
                     )}
 
@@ -1270,7 +1322,7 @@ export default function TransactionsClient({
                         className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-red-500/10 text-red-400 transition-colors text-left"
                       >
                         <Trash2 className="w-4 h-4" />
-                        <span>Delete transactions</span>
+                        <span>{tr("Delete transactions", "Hapus transaksi")}</span>
                       </button>
                     )}
                   </div>
@@ -1286,7 +1338,7 @@ export default function TransactionsClient({
                       className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-white/5 transition-colors text-left"
                     >
                       <ArrowRightLeft className="w-4 h-4 text-slate-400" />
-                      <span>Transfer money</span>
+                      <span>{tr("Transfer money", "Transfer uang")}</span>
                     </button>
 
                     {/* 5b. Export to Excel */}
@@ -1302,7 +1354,7 @@ export default function TransactionsClient({
                       className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-white/5 transition-colors text-left"
                     >
                       <FileSpreadsheet className="w-4 h-4 text-slate-400" />
-                      <span>Export to Excel</span>
+                      <span>{tr("Export to Excel", "Ekspor ke Excel")}</span>
                     </button>
 
                     {/* 6. Synchronize */}
@@ -1312,7 +1364,7 @@ export default function TransactionsClient({
                       className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-white/5 transition-colors text-left"
                     >
                       <RefreshCw className={`w-4 h-4 text-slate-400 ${isSyncing ? "animate-spin text-[var(--color-primary-light)]" : ""}`} />
-                      <span>{isSyncing ? "Synchronizing…" : "Synchronize"}</span>
+                      <span>{isSyncing ? tr("Synchronizing…", "Menyinkronkan…") : tr("Synchronize", "Sinkronkan")}</span>
                     </button>
 
                     {/* 7. Edit wallet */}
@@ -1328,7 +1380,7 @@ export default function TransactionsClient({
                       className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-white/5 transition-colors text-left"
                     >
                       <Edit3 className="w-4 h-4 text-slate-400" />
-                      <span>Edit wallet</span>
+                      <span>{tr("Edit wallet", "Ubah dompet")}</span>
                     </button>
 
                     {/* 8. Share wallet */}
@@ -1340,7 +1392,7 @@ export default function TransactionsClient({
                       className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-white/5 transition-colors text-left"
                     >
                       <Share2 className="w-4 h-4 text-slate-400" />
-                      <span>Share wallet</span>
+                      <span>{tr("Share wallet", "Bagikan dompet")}</span>
                     </button>
                   </div>
                 </div>
@@ -1356,7 +1408,7 @@ export default function TransactionsClient({
           <Search className="w-4 h-4 text-slate-500" />
           <input
             type="text"
-            placeholder="Search this period..."
+            placeholder={tr("Search this period...", "Cari di periode ini...")}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="flex-1 bg-transparent text-xs text-white placeholder-slate-500 outline-none"
@@ -1372,7 +1424,7 @@ export default function TransactionsClient({
 
       {/* Balance Summary */}
       <div id="spotlight-balance-section" className="text-center pt-1 pb-2">
-        <p className="text-slate-400 text-xs font-medium uppercase tracking-wider">Balance</p>
+        <p className="text-slate-400 text-xs font-medium uppercase tracking-wider">{tr("Balance", "Saldo")}</p>
         <h1 className="text-white text-3xl font-extrabold tracking-tight mt-0.5">
           {formatMoney(displayBalance, viewCurrency)}
         </h1>
@@ -1461,11 +1513,11 @@ export default function TransactionsClient({
       {/* Inflow / Outflow Summary Card */}
       <div id="spotlight-cashflow-card" className="money-card p-4 bg-[#141519] border border-white/8 rounded-2xl space-y-2">
         <div className="flex items-center justify-between text-xs">
-          <span className="text-slate-400">Inflow</span>
+          <span className="text-slate-400">{tr("Inflow", "Pemasukan")}</span>
           <span className="text-sky-400 font-bold">{formatMoney(displayInflow, viewCurrency)}</span>
         </div>
         <div className="flex items-center justify-between text-xs">
-          <span className="text-slate-400">Outflow</span>
+          <span className="text-slate-400">{tr("Outflow", "Pengeluaran")}</span>
           <span className="text-red-400 font-bold">{formatMoney(displayOutflow, viewCurrency)}</span>
         </div>
 
@@ -1507,7 +1559,7 @@ export default function TransactionsClient({
                   color: "var(--color-primary-light)",
                 }}
               >
-                View report for this period
+                {tr("View report for this period", "Lihat laporan untuk periode ini")}
               </Link>
             );
           })()}
@@ -1522,7 +1574,9 @@ export default function TransactionsClient({
               <WalletGraphic size={16} />
             </div>
             <span className="truncate">
-              {periodUnassignedWalletsCount} transaction{periodUnassignedWalletsCount !== 1 ? "s" : ""} in this period have no wallet assigned.
+              {language === "id"
+                ? `${periodUnassignedWalletsCount} transaksi di periode ini belum memiliki dompet.`
+                : `${periodUnassignedWalletsCount} transaction${periodUnassignedWalletsCount !== 1 ? "s" : ""} in this period have no wallet assigned.`}
             </span>
           </div>
           <button
@@ -1530,7 +1584,7 @@ export default function TransactionsClient({
             onClick={() => setSelectedWalletId("ALL")}
             className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 font-bold text-[11px] whitespace-nowrap cursor-pointer transition-colors"
           >
-            View in Global
+            {tr("View in Global", "Lihat di Global")}
           </button>
         </div>
       )}
@@ -1543,7 +1597,9 @@ export default function TransactionsClient({
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between gap-2">
               <p className="text-white text-xs font-bold">
-                {periodIssuesCount} transaction{periodIssuesCount !== 1 ? "s" : ""} need attention
+                {language === "id"
+                  ? `${periodIssuesCount} transaksi perlu perhatian`
+                  : `${periodIssuesCount} transaction${periodIssuesCount !== 1 ? "s" : ""} need attention`}
               </p>
               <button
                 type="button"
@@ -1554,11 +1610,14 @@ export default function TransactionsClient({
                     : "bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 border border-amber-500/30"
                 }`}
               >
-                {showOnlyIssues ? "Show All" : "Filter Issues"}
+                {showOnlyIssues ? tr("Show All", "Tampilkan Semua") : tr("Filter Issues", "Filter Masalah")}
               </button>
             </div>
             <p className="text-slate-400 text-[11px] mt-1 leading-relaxed">
-              Some transactions have missing or non-existent categories or wallets. Tap any item to fix its details.
+              {tr(
+                "Some transactions have missing or non-existent categories or wallets. Tap any item to fix its details.",
+                "Beberapa transaksi memiliki kategori atau dompet yang hilang. Ketuk item mana saja untuk memperbaikinya."
+              )}
             </p>
           </div>
         </div>
@@ -1574,10 +1633,10 @@ export default function TransactionsClient({
               </div>
               <div className="min-w-0">
                 <p className="text-white text-xs font-bold flex items-center gap-2">
-                  <span>Receivables · Owed to You</span>
+                  <span>{tr("Receivables · Owed to You", "Piutang · Uang Dipinjamkan")}</span>
                 </p>
                 <p className="text-[11px] text-cyan-300 font-bold mt-0.5">
-                  Total Owed: {formatMoney(receivableSummary.totalOwedToUser, viewCurrency)}
+                  {tr("Total Owed:", "Total Piutang:")} {formatMoney(receivableSummary.totalOwedToUser, viewCurrency)}
                 </p>
               </div>
             </div>
@@ -1586,7 +1645,7 @@ export default function TransactionsClient({
               onClick={() => setShowReceivablesPanel((v) => !v)}
               className="text-[11px] font-semibold text-cyan-300 hover:text-white px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/10 transition-colors cursor-pointer flex-shrink-0"
             >
-              {showReceivablesPanel ? "Hide" : "Show"}
+              {showReceivablesPanel ? tr("Hide", "Sembunyikan") : tr("Show", "Tampilkan")}
             </button>
           </div>
 
@@ -1608,10 +1667,10 @@ export default function TransactionsClient({
                     }`}
                   >
                     {f === "ALL"
-                      ? `All (${receivableSummary.totalCount})`
+                      ? `${tr("All", "Semua")} (${receivableSummary.totalCount})`
                       : f === "LENT"
-                      ? `Lent (${receivableSummary.lentCount})`
-                      : `Claimable (${receivableSummary.claimableCount})`}
+                      ? `${tr("Lent", "Dipinjamkan")} (${receivableSummary.lentCount})`
+                      : `${tr("Claimable", "Dapat Diklaim")} (${receivableSummary.claimableCount})`}
                   </button>
                 ))}
               </div>
@@ -1621,20 +1680,20 @@ export default function TransactionsClient({
                 (() => {
                   const emptyConfig = {
                     ALL: {
-                      title: "No receivables yet",
-                      description: "Money owed to you or pending claims will appear here.",
+                      title: tr("No receivables yet", "Belum ada piutang"),
+                      description: tr("Money owed to you or pending claims will appear here.", "Uang yang dipinjamkan atau klaim tertunda akan muncul di sini."),
                       accent: "bg-cyan-500/10 border-cyan-500/20 text-cyan-400",
                       Icon: HandCoins,
                     },
                     LENT: {
-                      title: "No lent receivables",
-                      description: "Money you've lent to friends or family will appear here.",
+                      title: tr("No lent receivables", "Belum ada pinjaman keluar"),
+                      description: tr("Money you've lent to friends or family will appear here.", "Uang yang Anda pinjamkan ke teman atau keluarga akan muncul di sini."),
                       accent: "bg-cyan-500/10 border-cyan-500/20 text-cyan-400",
                       Icon: HandCoins,
                     },
                     CLAIMABLE: {
-                      title: "No claimable receivables",
-                      description: "Pending reimbursements, refunds, or claimable items will appear here.",
+                      title: tr("No claimable receivables", "Belum ada piutang dapat diklaim"),
+                      description: tr("Pending reimbursements, refunds, or claimable items will appear here.", "Reimbursement, refund, atau item yang dapat diklaim akan muncul di sini."),
                       accent: "bg-emerald-500/10 border-emerald-500/20 text-emerald-400",
                       Icon: Sparkles,
                     },
@@ -1660,7 +1719,7 @@ export default function TransactionsClient({
                               onClick={() => setReceivableFilter("LENT")}
                               className="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/25 transition-colors cursor-pointer"
                             >
-                              View Lent ({receivableSummary.lentCount})
+                              {tr("View Lent", "Lihat Dipinjamkan")} ({receivableSummary.lentCount})
                             </button>
                           )}
                           {receivableFilter === "LENT" && receivableSummary.claimableCount > 0 && (
@@ -1669,7 +1728,7 @@ export default function TransactionsClient({
                               onClick={() => setReceivableFilter("CLAIMABLE")}
                               className="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/25 transition-colors cursor-pointer"
                             >
-                              View Claimable ({receivableSummary.claimableCount})
+                              {tr("View Claimable", "Lihat Dapat Diklaim")} ({receivableSummary.claimableCount})
                             </button>
                           )}
                           <button
@@ -1677,7 +1736,7 @@ export default function TransactionsClient({
                             onClick={() => setReceivableFilter("ALL")}
                             className="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 transition-colors cursor-pointer"
                           >
-                            Show All ({receivableSummary.totalCount})
+                            {tr("Show All", "Tampilkan Semua")} ({receivableSummary.totalCount})
                           </button>
                         </div>
                       )}
@@ -1711,16 +1770,18 @@ export default function TransactionsClient({
                                       : "bg-cyan-500/15 text-cyan-300 border border-cyan-500/25"
                                   }`}
                                 >
-                                  {isPersonSettled ? "Settled" : "Open"}
+                                  {isPersonSettled ? tr("Settled", "Lunas") : tr("Open", "Aktif")}
                                 </span>
                               </div>
                               <p className="text-[10px] text-slate-400">
-                                {personGroup.items.length} item{personGroup.items.length > 1 ? "s" : ""} · Total {formatMoney(personGroup.totalLent, viewCurrency)}
+                                {language === "id"
+                                  ? `${personGroup.items.length} item · Total ${formatMoney(personGroup.totalLent, viewCurrency)}`
+                                  : `${personGroup.items.length} item${personGroup.items.length > 1 ? "s" : ""} · Total ${formatMoney(personGroup.totalLent, viewCurrency)}`}
                               </p>
                             </div>
                           </div>
                           <div className="text-right flex-shrink-0 pl-2">
-                            <p className="text-[10px] text-slate-400 uppercase font-semibold">Owed</p>
+                            <p className="text-[10px] text-slate-400 uppercase font-semibold">{tr("Owed", "Terutang")}</p>
                             <p className={`text-xs font-extrabold ${isPersonSettled ? "text-emerald-400" : "text-cyan-400"}`}>
                               {formatMoney(personGroup.totalOwed, viewCurrency)}
                             </p>
@@ -1737,7 +1798,7 @@ export default function TransactionsClient({
                             const redundantLentTitle = `lent to ${personGroup.person.toLowerCase()}`;
                             const displayTitle =
                               !tx.title || tx.title.trim().toLowerCase() === redundantLentTitle
-                                ? getCategoryDisplayName(tx.category, tx.subCategory)
+                                ? translateCategoryName(getCategoryDisplayName(tx.category, tx.subCategory), language)
                                 : tx.title;
                             return (
                               <div
@@ -1759,13 +1820,13 @@ export default function TransactionsClient({
                                           : "bg-cyan-500/15 text-cyan-300"
                                       }`}
                                     >
-                                      {isSettled ? "Settled" : isPartial ? "Partial" : isClaimable ? "Claimable" : "Open"}
+                                      {isSettled ? tr("Settled", "Lunas") : isPartial ? tr("Partial", "Sebagian") : isClaimable ? tr("Claimable", "Dapat Diklaim") : tr("Open", "Aktif")}
                                     </span>
                                   </div>
                                   <p className="text-[10px] text-slate-400 mt-0.5">
-                                    {tx.date ? new Date(tx.date).toLocaleDateString() : ""}
-                                    {tx.debtDueDate ? ` · Due ${new Date(tx.debtDueDate).toLocaleDateString()}` : ""}
-                                    {isPartial ? ` · ${isClaimable ? "Claimed" : "Collected"} ${formatMoney(repaid, tx.currency)}` : ""}
+                                    {tx.date ? new Date(tx.date).toLocaleDateString(language === "id" ? "id-ID" : "en-US") : ""}
+                                    {tx.debtDueDate ? ` · ${tr("Due", "Jatuh tempo")} ${new Date(tx.debtDueDate).toLocaleDateString(language === "id" ? "id-ID" : "en-US")}` : ""}
+                                    {isPartial ? ` · ${isClaimable ? tr("Claimed", "Diklaim") : tr("Collected", "Tertagih")} ${formatMoney(repaid, tx.currency)}` : ""}
                                   </p>
                                 </div>
                                 <div className="flex items-center gap-2 flex-shrink-0">
@@ -1787,7 +1848,7 @@ export default function TransactionsClient({
                                           : "bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-500/30 text-cyan-300"
                                       }`}
                                     >
-                                      {isClaimable ? "Claim" : "Collect"}
+                                      {isClaimable ? tr("Claim", "Klaim") : tr("Collect", "Tagih")}
                                     </button>
                                   ) : (
                                     <div className="flex items-center gap-1.5">
@@ -1802,7 +1863,7 @@ export default function TransactionsClient({
                                           className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 transition-colors cursor-pointer"
                                         >
                                           <Sparkles className="w-2.5 h-2.5" />
-                                          Convert to Income
+                                          {tr("Convert to Income", "Konversi ke Pemasukan")}
                                         </button>
                                       )}
                                       <button
@@ -1811,8 +1872,8 @@ export default function TransactionsClient({
                                           e.stopPropagation();
                                           setDeletingReceivableTx(tx);
                                         }}
-                                        aria-label="Delete settled receivable"
-                                        title="Delete settled receivable"
+                                        aria-label={tr("Delete settled receivable", "Hapus piutang lunas")}
+                                        title={tr("Delete settled receivable", "Hapus piutang lunas")}
                                         className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-400 hover:text-red-300 transition-colors cursor-pointer"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
@@ -1941,12 +2002,14 @@ export default function TransactionsClient({
           <div className="text-center py-12 text-slate-500">
             <p className="text-3xl mb-2">{showOnlyIssues ? "🎉" : "📋"}</p>
             <p className="text-sm font-medium text-slate-400">
-              {showOnlyIssues ? "All transactions look good!" : "No transactions in this period"}
+              {showOnlyIssues
+                ? tr("All transactions look good!", "Semua transaksi terlihat baik!")
+                : tr("No transactions in this period", "Tidak ada transaksi pada periode ini")}
             </p>
             <p className="text-xs text-slate-500 mt-1">
               {showOnlyIssues
-                ? "No missing categories or wallet issues found."
-                : "Tap + below to add a transaction"}
+                ? tr("No missing categories or wallet issues found.", "Tidak ada kategori atau masalah dompet yang hilang.")
+                : tr("Tap + below to add a transaction", "Ketuk + di bawah untuk menambah transaksi")}
             </p>
             {showOnlyIssues && (
               <button
@@ -1954,7 +2017,7 @@ export default function TransactionsClient({
                 onClick={() => setShowOnlyIssues(false)}
                 className="mt-3 text-xs font-bold text-[var(--color-primary-light)] hover:underline cursor-pointer"
               >
-                View all transactions
+                {tr("View all transactions", "Lihat semua transaksi")}
               </button>
             )}
           </div>
@@ -1983,18 +2046,19 @@ export default function TransactionsClient({
                     <div>
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <p className="text-white text-sm font-bold">
-                          {getCategoryDisplayName(catGroup.category, catGroup.subCategory)}
+                          {translateCategoryName(getCategoryDisplayName(catGroup.category, catGroup.subCategory), language)}
                         </p>
                         {catGroup.isMissingOrInvalidCategory && (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse">
                             <AlertTriangle className="w-2.5 h-2.5" />
-                            Category doesn't exist
+                            {tr("Category doesn't exist", "Kategori tidak ditemukan")}
                           </span>
                         )}
                       </div>
                       <p className="text-slate-400 text-xs">
-                        {catGroup.items.length} {catGroup.items.length === 1 ? "transaction" : "transactions"}
-                        {catGroup.isMissingOrInvalidCategory && " • Needs attention"}
+                        {catGroup.items.length}{" "}
+                        {catGroup.items.length === 1 ? tr("transaction", "transaksi") : tr("transactions", "transaksi")}
+                        {catGroup.isMissingOrInvalidCategory && tr(" • Needs attention", " • Perlu perhatian")}
                       </p>
                     </div>
                   </div>
@@ -2043,7 +2107,9 @@ export default function TransactionsClient({
                           )}
                           <div>
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <p className="text-white text-xs font-semibold">{tx.title || getCategoryDisplayName(tx.category, tx.subCategory)}</p>
+                              <p className="text-white text-xs font-semibold">
+                                {tx.title || translateCategoryName(getCategoryDisplayName(tx.category, tx.subCategory), language)}
+                              </p>
                               {tx.eventName && (
                                 <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/20">
                                   {tx.eventName}
@@ -2064,18 +2130,18 @@ export default function TransactionsClient({
                               ))}
                             </div>
                             <div className="flex items-center gap-2 text-[11px] text-slate-400 flex-wrap">
-                              <span>{tx.date ? new Date(tx.date).toLocaleDateString() : "No date"}</span>
+                              <span>{tx.date ? new Date(tx.date).toLocaleDateString(language === "id" ? "id-ID" : "en-US") : tr("No date", "Tanpa tanggal")}</span>
                               {!isReceivable && tx.withPeople && tx.withPeople.length > 0 && (
-                                <span>• with {tx.withPeople.join(", ")}</span>
+                                <span>• {tr("with", "dengan")} {tx.withPeople.join(", ")}</span>
                               )}
                               {isReceivable && tx.debtParty && (
                                 <span className={isClaimable ? "text-emerald-300/90 font-medium" : "text-cyan-300/90 font-medium"}>
-                                  • {isClaimable ? "From" : "To"}: {tx.debtParty}
+                                  • {isClaimable ? tr("From", "Dari") : tr("To", "Kepada")}: {tx.debtParty}
                                 </span>
                               )}
                               {isReceivable && !isReceivableSettled && (
                                 <span className="text-slate-400">
-                                  • {repaid > 0 ? `${isClaimable ? "Claimed" : "Collected"} ${formatMoney(repaid, tx.currency)} · ` : ""}Remaining {formatMoney(remaining, tx.currency)}
+                                  • {repaid > 0 ? `${isClaimable ? tr("Claimed", "Diklaim") : tr("Collected", "Tertagih")} ${formatMoney(repaid, tx.currency)} · ` : ""}{tr("Remaining", "Sisa")} {formatMoney(remaining, tx.currency)}
                                 </span>
                               )}
                               {isClaimable && isReceivableSettled && (
@@ -2089,11 +2155,11 @@ export default function TransactionsClient({
                                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition-colors cursor-pointer"
                                 >
                                   <Sparkles className="w-2.5 h-2.5" />
-                                  Convert to Income
+                                  {tr("Convert to Income", "Konversi ke Pemasukan")}
                                 </button>
                               )}
                               {issues.length > 0 && (
-                                <span className="text-amber-400 font-semibold">• Tap to fix</span>
+                                <span className="text-amber-400 font-semibold">• {tr("Tap to fix", "Ketuk untuk perbaiki")}</span>
                               )}
                             </div>
                             {tx.type === "DEBT" && (
@@ -2102,7 +2168,7 @@ export default function TransactionsClient({
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <span className="text-[var(--color-primary-light)] font-semibold flex items-center gap-1">
                                       <Check className="w-3 h-3" />
-                                      <span>{isLoan ? "Fully returned" : "Fully paid"} ({formatMoney(repaid, tx.currency)})</span>
+                                      <span>{isLoan ? tr("Fully returned", "Sudah dikembalikan") : tr("Fully paid", "Lunas")} ({formatMoney(repaid, tx.currency)})</span>
                                     </span>
                                     {!isLoan && (
                                       <button
@@ -2115,24 +2181,26 @@ export default function TransactionsClient({
                                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--color-primary-subtle)] hover:brightness-110 text-[var(--color-primary-light)] border border-[var(--color-primary-border)] transition-colors cursor-pointer"
                                       >
                                         <Sparkles className="w-2.5 h-2.5" />
-                                        Convert to Expense
+                                        {tr("Convert to Expense", "Konversi ke Pengeluaran")}
                                       </button>
                                     )}
                                   </div>
                                 ) : repaid > 0 ? (
                                   <span className="text-amber-400/90 font-medium">
-                                    {isLoan ? "Returned: " : "Paid: "}
+                                    {isLoan ? tr("Returned: ", "Dikembalikan: ") : tr("Paid: ", "Dibayar: ")}
                                     <strong className="text-white font-semibold">{formatMoney(repaid, tx.currency)}</strong>
-                                    {" • "}Remaining: <strong className="text-amber-300 font-semibold">{formatMoney(remaining, tx.currency)}</strong>
+                                    {" • "}{tr("Remaining:", "Sisa:")} <strong className="text-amber-300 font-semibold">{formatMoney(remaining, tx.currency)}</strong>
                                   </span>
                                 ) : (
                                   <span className="text-slate-400 text-[10px]">
-                                    {isLoan ? "Loan to return" : "Debt to pay"} • Remaining: {formatMoney(tx.amount, tx.currency)}
+                                    {isLoan ? tr("Loan to return", "Pinjaman untuk dikembalikan") : tr("Debt to pay", "Utang yang harus dibayar")} • {tr("Remaining:", "Sisa:")} {formatMoney(tx.amount, tx.currency)}
                                   </span>
                                 )}
                                 {tx.debtPayments && tx.debtPayments.length > 0 && (
                                   <span className="text-slate-400 text-[10px]">
-                                    • {tx.debtPayments.length} payment{tx.debtPayments.length > 1 ? "s" : ""}
+                                    • {language === "id"
+                                      ? `${tx.debtPayments.length} pembayaran`
+                                      : `${tx.debtPayments.length} payment${tx.debtPayments.length > 1 ? "s" : ""}`}
                                   </span>
                                 )}
                               </div>
@@ -2167,12 +2235,12 @@ export default function TransactionsClient({
                                   : "bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border-cyan-500/30"
                               }`}
                             >
-                              {isClaimable ? "Claim" : "Collect"}
+                              {isClaimable ? tr("Claim", "Klaim") : tr("Collect", "Tagih")}
                             </button>
                           )}
                           {(isDebtPaid || isReceivableSettled) && (
                             <p className="text-[10px] text-[var(--color-primary-light)] font-bold">
-                              ✓ {isReceivableSettled ? "Settled" : isLoan ? "Returned" : "Paid"}
+                              ✓ {isReceivableSettled ? tr("Settled", "Lunas") : isLoan ? tr("Returned", "Dikembalikan") : tr("Paid", "Lunas")}
                             </p>
                           )}
                           {tx.eventCurrency && tx.eventCurrency !== tx.currency && rates && Object.keys(rates).length > 0 && (
@@ -2272,7 +2340,7 @@ export default function TransactionsClient({
                           <div>
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <p className="text-white text-sm font-semibold">
-                                {getCategoryDisplayName(tx.category, tx.subCategory)}
+                                {translateCategoryName(getCategoryDisplayName(tx.category, tx.subCategory), language)}
                               </p>
                               {tx.eventName && (
                                 <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/20">
@@ -2302,27 +2370,27 @@ export default function TransactionsClient({
                               )}
                             {!isReceivable && tx.withPeople && tx.withPeople.length > 0 && (
                               <p className="text-[11px] text-slate-400">
-                                with {tx.withPeople.join(", ")}
+                                {tr("with", "dengan")} {tx.withPeople.join(", ")}
                               </p>
                             )}
                             {issues.length > 0 && (
                               <p className="text-[11px] text-amber-400 font-semibold flex items-center gap-1 mt-0.5">
-                                <span>Tap to fix this transaction</span>
+                                <span>{tr("Tap to fix this transaction", "Ketuk untuk perbaiki transaksi ini")}</span>
                               </p>
                             )}
                             {isReceivable && (tx.debtParty || !isReceivableSettled) && (
                               <div className="mt-0.5 flex items-center gap-1.5 text-[11px] flex-wrap">
                                 {tx.debtParty && (
                                   <span className={isClaimable ? "text-emerald-300/90 font-medium" : "text-cyan-300/90 font-medium"}>
-                                    {isClaimable ? "From" : "To"}: {tx.debtParty}
+                                    {isClaimable ? tr("From", "Dari") : tr("To", "Kepada")}: {tx.debtParty}
                                   </span>
                                 )}
                                 {!isReceivableSettled && (
                                   <span className="text-slate-400">
                                     {tx.debtParty ? "• " : ""}
                                     {repaid > 0
-                                      ? `${isClaimable ? "Claimed" : "Collected"} ${formatMoney(repaid, tx.currency)} · Remaining ${formatMoney(remaining, tx.currency)}`
-                                      : `Remaining ${formatMoney(remaining, tx.currency)}`}
+                                      ? `${isClaimable ? tr("Claimed", "Diklaim") : tr("Collected", "Tertagih")} ${formatMoney(repaid, tx.currency)} · ${tr("Remaining", "Sisa")} ${formatMoney(remaining, tx.currency)}`
+                                      : `${tr("Remaining", "Sisa")} ${formatMoney(remaining, tx.currency)}`}
                                   </span>
                                 )}
                                 {isClaimable && isReceivableSettled && (
@@ -2336,7 +2404,7 @@ export default function TransactionsClient({
                                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition-colors cursor-pointer"
                                   >
                                     <Sparkles className="w-2.5 h-2.5" />
-                                    Convert to Income
+                                    {tr("Convert to Income", "Konversi ke Pemasukan")}
                                   </button>
                                 )}
                                 {isClaimable && isReceivableSettled && (
@@ -2350,7 +2418,7 @@ export default function TransactionsClient({
                                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition-colors cursor-pointer"
                                   >
                                     <Sparkles className="w-2.5 h-2.5" />
-                                    Convert to Income
+                                    {tr("Convert to Income", "Konversi ke Pemasukan")}
                                   </button>
                                 )}
                               </div>
@@ -2361,7 +2429,7 @@ export default function TransactionsClient({
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <span className="text-[var(--color-primary-light)] font-semibold flex items-center gap-1">
                                       <Check className="w-3 h-3" />
-                                      <span>{isLoan ? "Fully returned" : "Fully paid"} ({formatMoney(repaid, tx.currency)})</span>
+                                      <span>{isLoan ? tr("Fully returned", "Sudah dikembalikan") : tr("Fully paid", "Lunas")} ({formatMoney(repaid, tx.currency)})</span>
                                     </span>
                                     {!isLoan && (
                                       <button
@@ -2374,24 +2442,26 @@ export default function TransactionsClient({
                                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--color-primary-subtle)] hover:brightness-110 text-[var(--color-primary-light)] border border-[var(--color-primary-border)] transition-colors cursor-pointer"
                                       >
                                         <Sparkles className="w-2.5 h-2.5" />
-                                        Convert to Expense
+                                        {tr("Convert to Expense", "Konversi ke Pengeluaran")}
                                       </button>
                                     )}
                                   </div>
                                 ) : repaid > 0 ? (
                                   <span className="text-amber-400/90 font-medium">
-                                    {isLoan ? "Returned: " : "Paid: "}
+                                    {isLoan ? tr("Returned: ", "Dikembalikan: ") : tr("Paid: ", "Dibayar: ")}
                                     <strong className="text-white font-semibold">{formatMoney(repaid, tx.currency)}</strong>
-                                    {" • "}Remaining: <strong className="text-amber-300 font-semibold">{formatMoney(remaining, tx.currency)}</strong>
+                                    {" • "}{tr("Remaining:", "Sisa:")} <strong className="text-amber-300 font-semibold">{formatMoney(remaining, tx.currency)}</strong>
                                   </span>
                                 ) : (
                                   <span className="text-slate-400 text-[10px]">
-                                    {isLoan ? "Loan to return" : "Debt to pay"} • Remaining: {formatMoney(tx.amount, tx.currency)}
+                                    {isLoan ? tr("Loan to return", "Pinjaman untuk dikembalikan") : tr("Debt to pay", "Utang yang harus dibayar")} • {tr("Remaining:", "Sisa:")} {formatMoney(tx.amount, tx.currency)}
                                   </span>
                                 )}
                                 {tx.debtPayments && tx.debtPayments.length > 0 && (
                                   <span className="text-slate-400 text-[10px]">
-                                    • {tx.debtPayments.length} payment{tx.debtPayments.length > 1 ? "s" : ""}
+                                    • {language === "id"
+                                      ? `${tx.debtPayments.length} pembayaran`
+                                      : `${tx.debtPayments.length} payment${tx.debtPayments.length > 1 ? "s" : ""}`}
                                   </span>
                                 )}
                               </div>
@@ -2429,12 +2499,12 @@ export default function TransactionsClient({
                                   : "bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border-cyan-500/30"
                               }`}
                             >
-                              {isClaimable ? "Claim" : "Collect"}
+                              {isClaimable ? tr("Claim", "Klaim") : tr("Collect", "Tagih")}
                             </button>
                           )}
                           {(isDebtPaid || isReceivableSettled) && (
                             <p className="text-[10px] text-[var(--color-primary-light)] font-bold">
-                              ✓ {isReceivableSettled ? "Settled" : isLoan ? "Returned" : "Paid"}
+                              ✓ {isReceivableSettled ? tr("Settled", "Lunas") : isLoan ? tr("Returned", "Dikembalikan") : tr("Paid", "Lunas")}
                             </p>
                           )}
                           {showOriginal && (
@@ -2577,10 +2647,12 @@ export default function TransactionsClient({
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-xs sm:text-sm font-bold text-white tracking-wide">
-              You&apos;re all set! Onboarding Complete
+              {tr("You're all set! Onboarding Complete", "Semua siap! Pengenalan selesai")}
             </p>
             <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5">
-              Tap the <span className="text-[var(--color-primary-light)] font-semibold">?</span> icon anytime if you need a walkthrough.
+              {tr("Tap the", "Ketuk ikon")}{" "}
+              <span className="text-[var(--color-primary-light)] font-semibold">?</span>{" "}
+              {tr("icon anytime if you need a walkthrough.", "kapan saja jika Anda butuh panduan.")}
             </p>
           </div>
         </div>
@@ -2589,7 +2661,7 @@ export default function TransactionsClient({
       {/* Onboarding Spotlight Tour */}
       <OnboardingSpotlight
         isOpen={tourOpen}
-        steps={ONBOARDING_STEPS}
+        steps={language === "id" ? ONBOARDING_STEPS_ID : ONBOARDING_STEPS}
         currentStep={currentTourStep}
         onNext={handleNextTourStep}
         onPrev={handlePrevTourStep}
@@ -2613,10 +2685,10 @@ export default function TransactionsClient({
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-base font-bold text-white">
-                    {isCollectingClaimable ? "Claim Receivable" : "Collect / Mark Repaid"}
+                    {isCollectingClaimable ? tr("Claim Receivable", "Klaim Piutang") : tr("Collect / Mark Repaid", "Tagih / Tandai Lunas")}
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    From {collectingTx.debtParty || collectingTx.withPeople?.[0] || (isCollectingClaimable ? "Source" : "Borrower")} · Remaining{" "}
+                    {tr("From", "Dari")} {collectingTx.debtParty || collectingTx.withPeople?.[0] || (isCollectingClaimable ? tr("Source", "Sumber") : tr("Borrower", "Peminjam"))} · {tr("Remaining", "Sisa")}{" "}
                     <strong className={isCollectingClaimable ? "text-emerald-300" : "text-cyan-300"}>
                       {formatMoney(remainingCollectAmt, collectingTx.currency)}
                     </strong>
@@ -2640,7 +2712,7 @@ export default function TransactionsClient({
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-[11px] font-semibold text-slate-400">
-                      {isCollectingClaimable ? "Amount Claimed" : "Amount Collected"} ({getCurrencyDisplayCode(collectingTx.currency)})
+                      {isCollectingClaimable ? tr("Amount Claimed", "Jumlah Diklaim") : tr("Amount Collected", "Jumlah Ditagih")} ({getCurrencyDisplayCode(collectingTx.currency)})
                     </label>
                     <button
                       type="button"
@@ -2650,7 +2722,7 @@ export default function TransactionsClient({
                       }}
                       className="text-[10px] font-bold text-cyan-300 hover:underline cursor-pointer"
                     >
-                      Full Remaining
+                      {tr("Full Remaining", "Sisa Penuh")}
                     </button>
                   </div>
                   <div
@@ -2684,7 +2756,7 @@ export default function TransactionsClient({
                 {/* Custom Wallet Dropdown */}
                 <div className="relative" ref={collectWalletDropdownRef}>
                   <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                    Deposit Into Wallet
+                    {tr("Deposit Into Wallet", "Setor ke Dompet")}
                   </label>
                   <div
                     onClick={() => {
@@ -2705,7 +2777,7 @@ export default function TransactionsClient({
                             />
                           )}
                           <p className="text-white font-semibold text-sm truncate">
-                            {selectedCollectWallet?.name || "Select wallet"}
+                            {selectedCollectWallet?.name || tr("Select wallet", "Pilih dompet")}
                           </p>
                         </div>
                         {selectedCollectWallet && (
@@ -2716,7 +2788,7 @@ export default function TransactionsClient({
                       </div>
                     </div>
                     <div className="flex items-center gap-1 text-cyan-300 text-xs font-semibold px-2.5 py-1 rounded-xl bg-white/5">
-                      <span>Change</span>
+                      <span>{tr("Change", "Ubah")}</span>
                       <ChevronDown
                         className={`w-3.5 h-3.5 transition-transform duration-200 ${
                           isCollectWalletDropdownOpen ? "rotate-180" : ""
@@ -2767,11 +2839,11 @@ export default function TransactionsClient({
 
                 <div>
                   <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                    Note (optional)
+                    {tr("Note (optional)", "Catatan (opsional)")}
                   </label>
                   <input
                     type="text"
-                    placeholder={isCollectingClaimable ? "e.g. Salary received, refund credited" : "e.g. Partial transfer, cash repaid"}
+                    placeholder={isCollectingClaimable ? tr("e.g. Salary received, refund credited", "mis. Gaji diterima, refund masuk") : tr("e.g. Partial transfer, cash repaid", "mis. Transfer sebagian, tunai lunas")}
                     value={collectNote}
                     onFocus={() => setIsCollectKeypadOpen(false)}
                     onChange={(e) => setCollectNote(e.target.value)}
@@ -2789,7 +2861,7 @@ export default function TransactionsClient({
                     }}
                     className="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-bold transition-colors cursor-pointer"
                   >
-                    Cancel
+                    {tr("Cancel", "Batal")}
                   </button>
                   <button
                     type="submit"
@@ -2798,7 +2870,7 @@ export default function TransactionsClient({
                       isCollectingClaimable ? "bg-emerald-500 hover:bg-emerald-400" : "bg-cyan-500 hover:bg-cyan-400"
                     }`}
                   >
-                    {submittingCollect ? "Saving..." : isCollectingClaimable ? "Claim Receivable" : "Collect / Mark Repaid"}
+                    {submittingCollect ? tr("Saving...", "Menyimpan...") : isCollectingClaimable ? tr("Claim Receivable", "Klaim Piutang") : tr("Collect / Mark Repaid", "Tagih / Tandai Lunas")}
                   </button>
                 </div>
               </form>
@@ -2807,11 +2879,13 @@ export default function TransactionsClient({
             <CustomKeypadDrawer
               isOpen={isCollectKeypadOpen}
               onClose={() => setIsCollectKeypadOpen(false)}
-              title="Amount"
+              title={tr("Amount", "Jumlah")}
               currencyCode={getCurrencyDisplayCode(collectingTx.currency)}
               displayValue={formatCollectDisplayAmount(collectAmount) || "0"}
               value={collectAmount.replace(/,/g, "")}
               onChange={(val) => setCollectAmount(val)}
+              overlayZIndexClass="z-[95]"
+              panelZIndexClass="z-[100]"
               onSubmit={() => {
                 if (/[+\-×÷*/]/.test(collectAmount)) {
                   setCollectAmount(safeEvaluateMath(collectAmount.replace(/,/g, "")));
@@ -2837,7 +2911,7 @@ export default function TransactionsClient({
             setTransactions((prev) =>
               prev.map((t) => (t._id === updatedTx._id ? { ...t, ...updatedTx } : t))
             );
-            toast("Debt successfully converted to expense transaction!", "success");
+            toast(tr("Debt successfully converted to expense transaction!", "Utang berhasil dikonversi menjadi transaksi pengeluaran!"), "success");
             if (typeof window !== "undefined") {
               window.dispatchEvent(new Event("transaction-added"));
             }
@@ -2859,7 +2933,7 @@ export default function TransactionsClient({
             setTransactions((prev) =>
               prev.map((t) => (t._id === updatedTx._id ? { ...t, ...updatedTx } : t))
             );
-            toast("Claimable successfully converted to income transaction!", "success");
+            toast(tr("Claimable successfully converted to income transaction!", "Piutang berhasil dikonversi menjadi transaksi pemasukan!"), "success");
             if (typeof window !== "undefined") {
               window.dispatchEvent(new Event("transaction-added"));
             }

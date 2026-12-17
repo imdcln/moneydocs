@@ -42,7 +42,7 @@ export async function createAndSendNotification({
   message,
   link = "/notifications",
   metadata = {},
-  icon = "/assets/icons/favicon2.svg",
+  icon = "/assets/icons/MoneyDocs_Logomark_Square.png",
 }: SendNotificationOptions) {
   try {
     await connectDB();
@@ -76,7 +76,7 @@ export async function createAndSendNotification({
           title: cleanTitle,
           body: cleanMessage,
           icon,
-          badge: "/assets/icons/favicon2.svg",
+          badge: "/assets/icons/MoneyDocs_Logomark_Square.png",
           url: link,
           tag: `${type.toLowerCase()}-${Date.now()}`,
           data: {

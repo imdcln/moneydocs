@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, UserPlus, X, Check, Users, Smartphone, Plus } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
+import { useLanguage } from "@/context/LanguageContext";
 
 interface WithPeopleModalProps {
   isOpen: boolean;
@@ -30,6 +31,7 @@ export default function WithPeopleModal({
   onSave,
 }: WithPeopleModalProps) {
   const { toast } = useToast();
+  const { tr } = useLanguage();
   const [people, setPeople] = useState<string[]>(initialSelected);
   const [inputName, setInputName] = useState("");
   const [contactApiSupported, setContactApiSupported] = useState(false);
@@ -50,7 +52,7 @@ export default function WithPeopleModal({
     const val = (nameToAdd || inputName).trim();
     if (!val) return;
     if (people.includes(val)) {
-      toast(`${val} is already added`, "info");
+      toast(tr(`${val} is already added`, `${val} sudah ditambahkan`), "info");
       return;
     }
     setPeople((prev) => [...prev, val]);
@@ -68,7 +70,7 @@ export default function WithPeopleModal({
       setShowContactConfirmModal(true);
     } else {
       // Friendly fallback for non-Android / non-Chrome browsers
-      toast("Contact picker is supported on Android Chrome. You can type names below.", "info");
+      toast(tr("Contact picker is supported on Android Chrome. You can type names below.", "Pemilih kontak didukung di Chrome Android. Anda dapat mengetik nama di bawah."), "info");
     }
   };
 
@@ -87,11 +89,11 @@ export default function WithPeopleModal({
           });
           const set = new Set([...people, ...names]);
           setPeople(Array.from(set));
-          toast(`Added ${names.length} contacts`, "success");
+          toast(tr(`Added ${names.length} contacts`, `Menambahkan ${names.length} kontak`), "success");
         }
       } catch (err: unknown) {
         if ((err as Error)?.name !== "AbortError") {
-          toast("Unable to access contacts", "error");
+          toast(tr("Unable to access contacts", "Tidak dapat mengakses kontak"), "error");
         }
       }
     }
@@ -122,7 +124,7 @@ export default function WithPeopleModal({
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
-              <h2 className="text-base font-bold text-white">With People</h2>
+              <h2 className="text-base font-bold text-white">{tr("With People", "Dengan Orang")}</h2>
             </div>
 
             <button
@@ -130,7 +132,7 @@ export default function WithPeopleModal({
               onClick={handleDone}
               className="text-xs font-bold uppercase tracking-wider text-[var(--color-primary-light)] hover:brightness-110 cursor-pointer px-3 py-1.5 rounded-xl bg-[var(--color-primary-subtle)]"
             >
-              DONE
+              {tr("DONE", "SELESAI")}
             </button>
           </div>
 
@@ -143,11 +145,11 @@ export default function WithPeopleModal({
                     <Smartphone className="w-5 h-5" />
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-white">Device Contacts</h4>
+                    <h4 className="text-sm font-bold text-white">{tr("Device Contacts", "Kontak Perangkat")}</h4>
                     <p className="text-xs text-slate-400">
                       {contactApiSupported
-                        ? "Import people directly from your phone"
-                        : "Connect with contact list"}
+                        ? tr("Import people directly from your phone", "Impor kontak langsung dari ponsel Anda")
+                        : tr("Connect with contact list", "Hubungkan dengan daftar kontak")}
                     </p>
                   </div>
                 </div>
@@ -157,7 +159,7 @@ export default function WithPeopleModal({
                   onClick={handleImportContacts}
                   className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition-all shadow-md active:scale-95 cursor-pointer"
                 >
-                  Import
+                  {tr("Import", "Impor")}
                 </button>
               </div>
             </div>
@@ -165,7 +167,7 @@ export default function WithPeopleModal({
             {/* Manual Person Name Input */}
             <div className="p-4 rounded-2xl bg-[#161820] border border-white/6 space-y-3">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Add Person
+                {tr("Add Person", "Tambah Orang")}
               </h4>
               <div className="flex items-center gap-2">
                 <div className="relative flex-1">
@@ -180,7 +182,7 @@ export default function WithPeopleModal({
                         handleAddPerson();
                       }
                     }}
-                    placeholder="Enter name (e.g. John, Alice)..."
+                    placeholder={tr("Enter name (e.g. John, Alice)...", "Masukkan nama (mis. Budi, Siti)...")}
                     className="w-full bg-[#111216] border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-[var(--color-primary)]"
                   />
                 </div>
@@ -190,7 +192,7 @@ export default function WithPeopleModal({
                   disabled={!inputName.trim()}
                   className="px-4 py-2.5 rounded-xl bg-[var(--color-primary)] hover:brightness-110 text-white font-bold text-xs disabled:opacity-50 transition-all cursor-pointer"
                 >
-                  Add
+                  {tr("Add", "Tambah")}
                 </button>
               </div>
             </div>
@@ -199,7 +201,7 @@ export default function WithPeopleModal({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Selected ({people.length})
+                  {tr("Selected", "Dipilih")} ({people.length})
                 </h4>
                 {people.length > 0 && (
                   <button
@@ -207,14 +209,17 @@ export default function WithPeopleModal({
                     onClick={() => setPeople([])}
                     className="text-xs text-red-400 hover:underline"
                   >
-                    Clear all
+                    {tr("Clear all", "Hapus semua")}
                   </button>
                 )}
               </div>
 
               {people.length === 0 ? (
                 <div className="p-6 rounded-2xl bg-[#14151b] border border-dashed border-white/8 text-center text-slate-500 text-xs">
-                  No people added yet. Type a name or select from presets below.
+                  {tr(
+                    "No people added yet. Type a name or select from presets below.",
+                    "Belum ada orang ditambahkan. Ketik nama atau pilih dari saran di bawah."
+                  )}
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-2 p-3 rounded-2xl bg-[#14151b] border border-white/6">
@@ -241,7 +246,7 @@ export default function WithPeopleModal({
             {/* Quick Presets / Tags */}
             <div className="space-y-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Quick Suggestions
+                {tr("Quick Suggestions", "Saran Cepat")}
               </h4>
               <div className="flex flex-wrap gap-2">
                 {COMMON_PRESETS.map((preset) => {
@@ -282,9 +287,12 @@ export default function WithPeopleModal({
                   <Smartphone className="w-6 h-6" />
                 </div>
                 <div className="text-center">
-                  <h3 className="text-white font-bold text-base">Access device contacts?</h3>
+                  <h3 className="text-white font-bold text-base">{tr("Access device contacts?", "Akses kontak perangkat?")}</h3>
                   <p className="text-slate-400 text-xs mt-1.5 leading-relaxed">
-                    Allow access to your device contacts to select people to tag in this transaction.
+                    {tr(
+                      "Allow access to your device contacts to select people to tag in this transaction.",
+                      "Izinkan akses ke kontak perangkat Anda untuk memilih orang yang akan ditandai di transaksi ini."
+                    )}
                   </p>
                 </div>
                 <div className="flex gap-2 pt-2">
@@ -293,14 +301,14 @@ export default function WithPeopleModal({
                     onClick={() => setShowContactConfirmModal(false)}
                     className="flex-1 py-3 rounded-xl bg-white/5 text-slate-300 font-semibold text-xs hover:bg-white/10 transition-colors"
                   >
-                    Cancel
+                    {tr("Cancel", "Batal")}
                   </button>
                   <button
                     type="button"
                     onClick={executeImportContacts}
                     className="flex-1 py-3 rounded-xl bg-[var(--color-primary)] hover:brightness-110 active:scale-95 text-white font-bold text-xs transition-all"
                   >
-                    Allow
+                    {tr("Allow", "Izinkan")}
                   </button>
                 </div>
               </div>

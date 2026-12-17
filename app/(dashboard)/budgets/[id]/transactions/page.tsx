@@ -17,6 +17,8 @@ import {
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import PageLoading from "@/components/ui/PageLoading";
 import { useWalletContext } from "@/hooks/useWalletContext";
+import { useLanguage } from "@/context/LanguageContext";
+import { translateCategoryName } from "@/lib/i18n";
 
 interface BudgetTransaction {
   _id: string;
@@ -53,12 +55,14 @@ interface DayGroup {
 
 function groupByDay(
   transactions: BudgetTransaction[],
-  toViewCurrency: (tx: BudgetTransaction) => number
+  toViewCurrency: (tx: BudgetTransaction) => number,
+  language: "en" | "id" = "en"
 ): DayGroup[] {
   const groups: Record<string, DayGroup> = {};
   const now = new Date();
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);
+  const locale = language === "id" ? "id-ID" : "en-US";
 
   for (const tx of transactions) {
     const d = new Date(tx.date);
@@ -75,12 +79,12 @@ function groupByDay(
         d.getFullYear() === yesterday.getFullYear();
 
       const dayName = isToday
-        ? "Today"
+        ? language === "id" ? "Hari ini" : "Today"
         : isYesterday
-        ? "Yesterday"
-        : d.toLocaleDateString("en-US", { weekday: "long" });
+        ? language === "id" ? "Kemarin" : "Yesterday"
+        : d.toLocaleDateString(locale, { weekday: "long" });
 
-      const monthYear = d.toLocaleDateString("en-US", {
+      const monthYear = d.toLocaleDateString(locale, {
         month: "long",
         year: "numeric",
       });
@@ -114,6 +118,7 @@ export default function BudgetTransactionsPage({
   const router = useRouter();
   const searchParams = useSearchParams();
   const { wallets } = useWalletContext();
+  const { language, tr } = useLanguage();
 
   const [budget, setBudget] = useState<BudgetDetailData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -228,8 +233,8 @@ export default function BudgetTransactionsPage({
 
   const transactions: BudgetTransaction[] = budget?.transactions ?? [];
   const dayGroups = useMemo(
-    () => groupByDay(transactions, toViewCurrency),
-    [transactions, toViewCurrency]
+    () => groupByDay(transactions, toViewCurrency, language),
+    [transactions, toViewCurrency, language]
   );
 
   const totalIncome = 0; // Budget transactions are always expenses
@@ -242,8 +247,8 @@ export default function BudgetTransactionsPage({
   if (loading) {
     return (
       <PageLoading
-        title="Loading Transactions..."
-        subtitle="Fetching budget transactions list"
+        title={tr("Loading Transactions...", "Memuat Transaksi...")}
+        subtitle={tr("Fetching budget transactions list", "Mengambil daftar transaksi anggaran")}
       />
     );
   }
@@ -251,12 +256,12 @@ export default function BudgetTransactionsPage({
   if (!budget) {
     return (
       <div className="py-20 p-6 flex flex-col items-center justify-center text-center">
-        <p className="text-red-400 font-semibold mb-4">Budget not found</p>
+        <p className="text-red-400 font-semibold mb-4">{tr("Budget not found", "Anggaran tidak ditemukan")}</p>
         <button
           onClick={() => router.back()}
           className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-sm font-bold text-white"
         >
-          Go back
+          {tr("Go back", "Kembali")}
         </button>
       </div>
     );
@@ -275,9 +280,9 @@ export default function BudgetTransactionsPage({
         </button>
         <div className="min-w-0 flex-1">
           <h1 className="text-white font-bold text-lg tracking-tight truncate">
-            {budget ? getBudgetDisplayName(budget) : "Transactions list"}
+            {budget ? translateCategoryName(getBudgetDisplayName(budget), language) : tr("Transactions list", "Daftar transaksi")}
           </h1>
-          <p className="text-slate-400 text-xs">Transactions list</p>
+          <p className="text-slate-400 text-xs">{tr("Transactions list", "Daftar transaksi")}</p>
         </div>
       </div>
 
@@ -286,7 +291,9 @@ export default function BudgetTransactionsPage({
         <div className="bg-[#141519] border border-white/8 rounded-2xl p-4 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-white font-bold text-sm">
-              {transactions.length} result{transactions.length !== 1 ? "s" : ""}
+              {language === "id"
+                ? `${transactions.length} hasil`
+                : `${transactions.length} result${transactions.length !== 1 ? "s" : ""}`}
             </span>
             <div className="relative" ref={currencyDropdownRef}>
               <button
@@ -344,13 +351,13 @@ export default function BudgetTransactionsPage({
 
           <div className="pt-1 space-y-1 border-t border-white/6">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400">Income</span>
+              <span className="text-slate-400">{tr("Income", "Pemasukan")}</span>
               <span className="text-sky-400 font-bold">
                 {formatMoney(totalIncome, viewCurrency)}
               </span>
             </div>
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400">Expense</span>
+              <span className="text-slate-400">{tr("Expense", "Pengeluaran")}</span>
               <span className="text-red-400 font-bold">
                 {formatMoney(totalExpense, viewCurrency)}
               </span>
@@ -367,7 +374,7 @@ export default function BudgetTransactionsPage({
         {transactions.length === 0 ? (
           <div className="text-center py-12">
             <p className="text-3xl mb-2">📋</p>
-            <p className="text-slate-400 text-sm font-medium">No transactions in this budget</p>
+            <p className="text-slate-400 text-sm font-medium">{tr("No transactions in this budget", "Belum ada transaksi dalam anggaran ini")}</p>
           </div>
         ) : (
           <div className="space-y-4">
@@ -426,7 +433,7 @@ export default function BudgetTransactionsPage({
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <p className="text-white text-sm font-semibold">
                                 {tx.title ||
-                                  getCategoryDisplayName(tx.category, tx.subCategory)}
+                                  translateCategoryName(getCategoryDisplayName(tx.category, tx.subCategory), language)}
                               </p>
                               {issues.map((issue) => (
                                 <span

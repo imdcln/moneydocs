@@ -50,7 +50,7 @@ export function invalidateCache(...keys: string[]): void {
 
 export function clearUserClientCache(): void {
   if (typeof window === "undefined") return;
-  invalidateCache(CACHE_KEYS.USER, CACHE_KEYS.WALLETS);
+  invalidateCache(CACHE_KEYS.USER, CACHE_KEYS.WALLETS, "moneydocs_transactions");
   try {
     localStorage.removeItem("dclne_profile_color");
     localStorage.removeItem("dclne_profile_image");

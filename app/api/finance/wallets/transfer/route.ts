@@ -5,7 +5,9 @@ import { connectDB } from "@/lib/mongoose";
 import Wallet from "@/models/Wallet";
 import Transaction from "@/models/Transaction";
 import User from "@/models/User";
+import SavingsPlan from "@/models/SavingsPlan";
 import { getExchangeRates, convertCurrency } from "@/lib/currency";
+import { enforceLockedSavingsDrawdown, appendSavingsActivityLog } from "@/lib/savingsDrawdown";
 
 async function getUserId(): Promise<string | null> {
   const session = await auth();
@@ -64,7 +66,7 @@ export async function POST(req: NextRequest) {
     Wallet.findByIdAndUpdate(toWalletId, { $inc: { balance: destinationAmount } }),
   ];
 
-  // Create transaction records unless excluded from report
+  // Create transaction records excluded from income/expense reports so cashflow totals stay accurate
   if (!Boolean(excludeFromReport)) {
     ops.push(
       Transaction.create({
@@ -78,6 +80,7 @@ export async function POST(req: NextRequest) {
         walletId: fromWallet._id,
         date: new Date(),
         description: `Internal transfer to ${toWallet.name}`,
+        excludeFromReport: true,
       }),
       Transaction.create({
         userId,
@@ -90,11 +93,57 @@ export async function POST(req: NextRequest) {
         walletId: toWallet._id,
         date: new Date(),
         description: `Internal transfer from ${fromWallet.name}`,
+        excludeFromReport: true,
       })
     );
   }
 
   await Promise.all(ops);
 
-  return NextResponse.json({ success: true, fromWalletId, toWalletId, amount: numAmount });
+  // Check Savings Plan scope overlap & enforce Option A Auto-Drawdown
+  let savingsNotice: string | undefined;
+  const planDoc = await SavingsPlan.findOne({ userId }).select("includedWalletIds").lean();
+  if (planDoc) {
+    const scopeIds = (planDoc.includedWalletIds || []).map((id) => String(id));
+    const isAllWallets = scopeIds.length === 0;
+    const fromInScope = isAllWallets || scopeIds.includes(String(fromWallet._id));
+    const toInScope = isAllWallets || scopeIds.includes(String(toWallet._id));
+
+    if (fromInScope && !toInScope) {
+      await appendSavingsActivityLog(userId, {
+        type: "TRANSFER_OUT_SCOPE",
+        title: `Out-of-scope transfer: ${fromWallet.name} → ${toWallet.name}`,
+        message: `Transferred ${numAmount.toLocaleString()} ${fromWallet.currency} from in-scope wallet "${fromWallet.name}" to out-of-scope wallet "${toWallet.name}".`,
+        amount: numAmount,
+        walletId: fromWallet._id,
+        walletName: fromWallet.name,
+      }).catch(() => {});
+    } else if (!fromInScope && toInScope) {
+      await appendSavingsActivityLog(userId, {
+        type: "TRANSFER_IN_SCOPE",
+        title: `In-scope transfer: ${fromWallet.name} → ${toWallet.name}`,
+        message: `Transferred ${destinationAmount.toLocaleString()} ${toWallet.currency} into in-scope wallet "${toWallet.name}".`,
+        amount: destinationAmount,
+        walletId: toWallet._id,
+        walletName: toWallet.name,
+      }).catch(() => {});
+    }
+
+    const drawdown = await enforceLockedSavingsDrawdown(userId, {
+      reason: `transfer from ${fromWallet.name} to ${toWallet.name}`,
+      walletId: fromWallet._id,
+      walletName: fromWallet.name,
+    }).catch(() => null);
+    if (drawdown?.drawdownOccurred && drawdown.notice) {
+      savingsNotice = drawdown.notice;
+    }
+  }
+
+  return NextResponse.json({
+    success: true,
+    fromWalletId,
+    toWalletId,
+    amount: numAmount,
+    ...(savingsNotice ? { savingsNotice } : {}),
+  });
 }

@@ -4,8 +4,10 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import MoneyConverterCalculator from "@/components/admin/MoneyConverterCalculator";
+import { useLanguage } from "@/context/LanguageContext";
 
 export default function ConverterPage() {
+  const { tr } = useLanguage();
   const [userBaseCurrency, setUserBaseCurrency] = useState("IDR");
 
   useEffect(() => {
@@ -31,11 +33,11 @@ export default function ConverterPage() {
         <Link
           href="/account"
           className="w-9 h-9 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 hover:text-white transition-colors cursor-pointer"
-          title="Back to Account"
+          title={tr("Back to Account", "Kembali ke Akun")}
         >
           <ArrowLeft className="w-5 h-5" />
         </Link>
-        <h1 className="text-white text-lg font-bold tracking-tight">Money Converter</h1>
+        <h1 className="text-white text-lg font-bold tracking-tight">{tr("Money Converter", "Konverter Mata Uang")}</h1>
         <div className="w-9" />
       </div>
 

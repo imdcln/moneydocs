@@ -41,13 +41,21 @@ const TONE_ACCENT_STYLES: Record<SavingsCoachTone, string> = {
   neutral: "border-white/10",
 };
 
-function DocAvatar({ tone }: { tone: SavingsCoachTone }) {
+export function DocAvatar({
+  tone = "info",
+  className = "w-10 h-10 rounded-2xl",
+  svgClassName = "w-6 h-6",
+}: {
+  tone?: SavingsCoachTone;
+  className?: string;
+  svgClassName?: string;
+}) {
   const isHappy = tone === "success" || tone === "info";
   const isConcerned = tone === "danger";
 
   return (
     <div
-      className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 relative"
+      className={`${className} flex items-center justify-center shrink-0 relative`}
       style={{
         backgroundColor: "var(--color-primary-subtle)",
         color: "var(--color-primary-light)",
@@ -57,7 +65,7 @@ function DocAvatar({ tone }: { tone: SavingsCoachTone }) {
     >
       <svg
         viewBox="0 0 36 36"
-        className="w-6 h-6"
+        className={svgClassName}
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >

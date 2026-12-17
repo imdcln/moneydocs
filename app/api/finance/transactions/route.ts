@@ -13,6 +13,7 @@ import { createAndSendNotification } from "@/lib/notifications";
 import { getBudgetDisplayName } from "@/lib/budgetUtils";
 import { getRunningBudgetsQuery, isTransactionMatchingBudget } from "@/lib/budgetServer";
 import { notifyWalletTransactionActivity } from "@/lib/walletNotifications";
+import { checkSavingsBalanceGuard, enforceLockedSavingsDrawdown } from "@/lib/savingsDrawdown";
 import { getUserWalletPermissions } from "@/lib/walletPermissions";
 
 async function getUserId(): Promise<string | null> {
@@ -203,6 +204,33 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // Check Savings Plan Balance Guard before creating transaction
+  if (validWalletId) {
+    const targetWalletForGuard = await Wallet.findById(validWalletId).select("currency").lean();
+    const walletCurrForGuard = (targetWalletForGuard as { currency?: string } | null)?.currency ?? "IDR";
+    const usdRatesForGuard = await getExchangeRates("USD");
+    const amtInWalletCurrForGuard = convertCurrency(numAmount, currency, walletCurrForGuard, usdRatesForGuard);
+    const isLoanForGuard = isLoanCategory(cleanCategory, cleanSubCategory);
+    const isClaimableForGuard = isClaimableCategory(cleanCategory, cleanSubCategory);
+    const projectedDelta =
+      type === "INCOME" || (type === "DEBT" && isLoanForGuard)
+        ? amtInWalletCurrForGuard
+        : type === "EXPENSE" || (type === "RECEIVABLE" && !isClaimableForGuard)
+        ? -amtInWalletCurrForGuard
+        : 0;
+    if (projectedDelta < 0) {
+      const guard = await checkSavingsBalanceGuard(userId, [
+        { walletId: validWalletId, walletCurrency: walletCurrForGuard, delta: projectedDelta },
+      ]).catch(() => ({ allowed: true, error: undefined }));
+      if (!guard.allowed) {
+        return NextResponse.json(
+          { error: guard.error || "Transaction blocked by Savings Plan Balance Guard." },
+          { status: 400 }
+        );
+      }
+    }
+  }
+
   // Convert to IDR
   let convertedAmountIDR = numAmount;
   if (currency !== "IDR") {
@@ -277,7 +305,21 @@ export async function POST(req: NextRequest) {
     }).catch(console.error);
   }
 
-  return NextResponse.json({ transaction }, { status: 201 });
+  let savingsNotice: string | undefined;
+  if (type === "EXPENSE" || type === "RECEIVABLE") {
+    const drawdown = await enforceLockedSavingsDrawdown(userId, {
+      reason: `expense "${cleanTitle}"`,
+      walletId: validWalletId || undefined,
+    }).catch(() => null);
+    if (drawdown?.drawdownOccurred && drawdown.notice) {
+      savingsNotice = drawdown.notice;
+    }
+  }
+
+  return NextResponse.json(
+    { transaction, ...(savingsNotice ? { savingsNotice } : {}) },
+    { status: 201 }
+  );
 }
 
 /** Fire budget alert if a new expense pushes spending >= 80% or 100% of limit */
