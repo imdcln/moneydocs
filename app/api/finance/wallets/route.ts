@@ -11,6 +11,8 @@ import BalanceAdjustment from "@/models/BalanceAdjustment";
 import { createAndSendNotification } from "@/lib/notifications";
 import { getUserWalletPermissions, normalizePermissions } from "@/lib/walletPermissions";
 import { enforceLockedSavingsDrawdown, appendSavingsActivityLog } from "@/lib/savingsDrawdown";
+import { getExchangeRates } from "@/lib/currency";
+import { archiveDeletedWalletHistory } from "@/lib/balanceHistory";
 
 async function getUserInfo(req?: NextRequest): Promise<{ id: string; email: string } | null> {
   const session = await auth();
@@ -812,11 +814,29 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Wallet not found or unauthorized" }, { status: 404 });
   }
 
-  // CASCADE DELETE: Delete child transactions and budgets associated with this wallet
+  // Archive wallet history (and preserve cross-wallet debt repayments) before cascade deleting
+  const rates = await getExchangeRates("USD");
+  await archiveDeletedWalletHistory({
+    wallet: {
+      _id: wallet._id,
+      userId: wallet.userId,
+      name: wallet.name,
+      currency: wallet.currency,
+      balance: wallet.balance,
+      excludeFromTotal: wallet.excludeFromTotal,
+      createdAt: wallet.createdAt,
+      sharedWith: wallet.sharedWith,
+    },
+    actorUserId: userInfo.id,
+    rates,
+  });
+
+  // CASCADE DELETE: Delete child transactions, budgets, and balance adjustments associated with this wallet
   const walletObjectId = new mongoose.Types.ObjectId(id);
   const [deletedTransactions, deletedBudgets] = await Promise.all([
     Transaction.deleteMany({ walletId: walletObjectId }),
     Budget.deleteMany({ walletId: walletObjectId }),
+    BalanceAdjustment.deleteMany({ walletId: walletObjectId }),
     Wallet.findByIdAndDelete(id),
   ]);
 

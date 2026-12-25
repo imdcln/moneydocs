@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   HelpCircle,
   Search,
@@ -28,6 +29,7 @@ import {
   FileSpreadsheet,
   Users,
   HandCoins,
+  PiggyBank,
 } from "lucide-react";
 import {
   formatMoney,
@@ -174,6 +176,8 @@ interface Transaction {
   debtRepaidAmount?: number;
   debtStatus?: "UNPAID" | "PARTIAL" | "PAID";
   debtPayments?: DebtPayment[];
+  isFromSavingsGoal?: boolean;
+  savingsGoalName?: string;
   walletId?: { _id: string; name: string; currency: string } | string;
 }
 
@@ -299,19 +303,39 @@ export default function TransactionsClient({
   const [isCollectWalletDropdownOpen, setIsCollectWalletDropdownOpen] = useState(false);
   const collectWalletDropdownRef = useRef<HTMLDivElement>(null);
 
+  // Collect All modal state
+  const [collectAllGroup, setCollectAllGroup] = useState<{
+    person: string;
+    items: Transaction[];
+    totalOwed: number;
+  } | null>(null);
+  const [collectAllWalletId, setCollectAllWalletId] = useState("");
+  const [collectAllNote, setCollectAllNote] = useState("");
+  const [submittingCollectAll, setSubmittingCollectAll] = useState(false);
+  const [isCollectAllWalletDropdownOpen, setIsCollectAllWalletDropdownOpen] = useState(false);
+  const collectAllWalletDropdownRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
-    if (!isCollectWalletDropdownOpen) return;
+    if (!isCollectWalletDropdownOpen && !isCollectAllWalletDropdownOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (
+        isCollectWalletDropdownOpen &&
         collectWalletDropdownRef.current &&
         !collectWalletDropdownRef.current.contains(e.target as Node)
       ) {
         setIsCollectWalletDropdownOpen(false);
       }
+      if (
+        isCollectAllWalletDropdownOpen &&
+        collectAllWalletDropdownRef.current &&
+        !collectAllWalletDropdownRef.current.contains(e.target as Node)
+      ) {
+        setIsCollectAllWalletDropdownOpen(false);
+      }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [isCollectWalletDropdownOpen]);
+  }, [isCollectWalletDropdownOpen, isCollectAllWalletDropdownOpen]);
 
   const formatCollectDisplayAmount = (val: string): string => {
     if (!val) return "0";
@@ -827,10 +851,13 @@ export default function TransactionsClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filteredTransactions, viewCurrency, rates]);
 
-  // Receivables grouped by person (across all transactions in current wallet scope)
+  // Receivables grouped by person (across all open/unsettled receivables in current wallet scope)
   const receivableSummary = useMemo(() => {
     const scopeTxs = transactions.filter((tx) => {
       if (tx.type !== "RECEIVABLE") return false;
+      const repaid = Number(tx.debtRepaidAmount) || 0;
+      const remaining = Math.max(0, tx.amount - repaid);
+      if (tx.debtStatus === "PAID" || remaining <= 0) return false;
       if (selectedWalletId !== "ALL") {
         const wId = typeof tx.walletId === "object" ? tx.walletId?._id : tx.walletId;
         if (wId !== selectedWalletId) return false;
@@ -1004,9 +1031,7 @@ export default function TransactionsClient({
       }
       await refreshWallets();
       toast(
-        isClaimable
-          ? tr("Receivable claimed into wallet!", "Piutang berhasil diklaim ke dompet!")
-          : tr("Repayment collected into wallet!", "Pembayaran berhasil masuk ke dompet!"),
+        tr("Receivable collected into wallet!", "Piutang berhasil masuk ke dompet!"),
         "success"
       );
       setCollectingTx(null);
@@ -1029,6 +1054,99 @@ export default function TransactionsClient({
       toast(tr("Network error while collecting repayment.", "Gangguan jaringan saat menagih pembayaran."), "error");
     } finally {
       setSubmittingCollect(false);
+    }
+  };
+
+  const openCollectAllModal = (person: string, items: Transaction[]) => {
+    const totalOwed = items.reduce((sum, tx) => {
+      const repaid = Number(tx.debtRepaidAmount) || 0;
+      const remaining = Math.max(0, tx.amount - repaid);
+      return sum + amountToViewCurrency(remaining, tx.currency);
+    }, 0);
+    const firstTxWid = items
+      .map((tx) => (typeof tx.walletId === "object" ? tx.walletId?._id : tx.walletId))
+      .find((wid) => wid && wallets.some((w) => w._id === wid));
+    const defaultWid =
+      firstTxWid ||
+      (selectedWalletId !== "ALL" ? selectedWalletId : "") ||
+      wallets.find((w) => w.isDefault)?._id ||
+      wallets[0]?._id ||
+      "";
+    setCollectAllGroup({ person, items, totalOwed });
+    setCollectAllWalletId(defaultWid);
+    setCollectAllNote("");
+    setIsCollectAllWalletDropdownOpen(false);
+  };
+
+  const handleCollectAllSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!collectAllGroup || collectAllGroup.items.length === 0) return;
+    if (!collectAllWalletId) {
+      toast(tr("Select a wallet to receive the repayments.", "Pilih dompet untuk menerima pembayaran."), "error");
+      return;
+    }
+
+    setSubmittingCollectAll(true);
+    const updatedById: Record<string, Transaction> = {};
+    let failCount = 0;
+
+    try {
+      for (const tx of collectAllGroup.items) {
+        const repaid = Number(tx.debtRepaidAmount) || 0;
+        const remaining = Math.max(0, tx.amount - repaid);
+        if (remaining <= 0) continue;
+
+        const res = await fetch(`/api/finance/transactions/${tx._id}/payments`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            amount: remaining,
+            walletId: collectAllWalletId,
+            date: new Date().toISOString(),
+            note: collectAllNote.trim() || tr("Batch receivable collection", "Penagihan piutang sekaligus"),
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.transaction) {
+          updatedById[tx._id] = data.transaction;
+        } else {
+          failCount += 1;
+        }
+      }
+
+      if (Object.keys(updatedById).length > 0) {
+        setTransactions((prev) =>
+          prev.map((t) => (updatedById[t._id] ? { ...t, ...updatedById[t._id] } : t))
+        );
+        await refreshWallets();
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("transaction-added"));
+        }
+        router.refresh();
+      }
+
+      if (failCount === 0) {
+        toast(
+          tr("All receivables collected into wallet!", "Semua piutang berhasil masuk ke dompet!"),
+          "success"
+        );
+        setCollectAllGroup(null);
+      } else if (Object.keys(updatedById).length > 0) {
+        toast(
+          tr(
+            `Collected ${Object.keys(updatedById).length} items, ${failCount} failed.`,
+            `Berhasil menagih ${Object.keys(updatedById).length} item, ${failCount} gagal.`
+          ),
+          "error"
+        );
+        setCollectAllGroup(null);
+      } else {
+        toast(tr("Failed to collect receivables.", "Gagal menagih piutang."), "error");
+      }
+    } catch {
+      toast(tr("Network error while collecting receivables.", "Gangguan jaringan saat menagih piutang."), "error");
+    } finally {
+      setSubmittingCollectAll(false);
     }
   };
 
@@ -1780,11 +1898,22 @@ export default function TransactionsClient({
                               </p>
                             </div>
                           </div>
-                          <div className="text-right flex-shrink-0 pl-2">
-                            <p className="text-[10px] text-slate-400 uppercase font-semibold">{tr("Owed", "Terutang")}</p>
-                            <p className={`text-xs font-extrabold ${isPersonSettled ? "text-emerald-400" : "text-cyan-400"}`}>
-                              {formatMoney(personGroup.totalOwed, viewCurrency)}
-                            </p>
+                          <div className="flex items-center gap-2.5 flex-shrink-0 pl-2">
+                            {visibleItems.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => openCollectAllModal(personGroup.person, visibleItems)}
+                                className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/30 text-cyan-300 text-[10px] font-bold transition-colors cursor-pointer"
+                              >
+                                {tr("Collect All", "Tagih Semua")}
+                              </button>
+                            )}
+                            <div className="text-right">
+                              <p className="text-[10px] text-slate-400 uppercase font-semibold">{tr("Owed", "Terutang")}</p>
+                              <p className={`text-xs font-extrabold ${isPersonSettled ? "text-emerald-400" : "text-cyan-400"}`}>
+                                {formatMoney(personGroup.totalOwed, viewCurrency)}
+                              </p>
+                            </div>
                           </div>
                         </div>
 
@@ -2105,7 +2234,7 @@ export default function TransactionsClient({
                               )}
                             </button>
                           )}
-                          <div>
+                          <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <p className="text-white text-xs font-semibold">
                                 {tx.title || translateCategoryName(getCategoryDisplayName(tx.category, tx.subCategory), language)}
@@ -2318,11 +2447,11 @@ export default function TransactionsClient({
                             router.push(`/transactions/${tx._id}`);
                           }
                         }}
-                        className={`flex items-center justify-between px-4 py-3 hover:bg-white/5 transition-colors cursor-pointer ${
+                        className={`flex items-center justify-between gap-3 px-4 py-3 hover:bg-white/5 transition-colors cursor-pointer ${
                           issues.length > 0 ? "bg-amber-500/[0.04] border-l-2 border-l-amber-400" : ""
                         }`}
                       >
-                        <div className="flex items-center gap-3.5">
+                        <div className="flex items-center gap-3.5 min-w-0 flex-1">
                           {isBulkDeleteMode && (
                             <button type="button" className="text-slate-400 hover:text-white">
                               {isSelected ? (
@@ -2332,16 +2461,40 @@ export default function TransactionsClient({
                               )}
                             </button>
                           )}
-                          <CategoryIcon
-                            categoryId={tx.category}
-                            subCategoryId={tx.subCategory}
-                            size="md"
-                          />
-                          <div>
+                          <div className="relative shrink-0">
+                            <CategoryIcon
+                              categoryId={tx.category}
+                              subCategoryId={tx.subCategory}
+                              size="md"
+                            />
+                            {tx.isFromSavingsGoal && (
+                              <span
+                                className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-[#141519] flex items-center justify-center shadow"
+                                title={
+                                  tx.savingsGoalName
+                                    ? `Spent from Savings Goal: ${tx.savingsGoalName}`
+                                    : "Spent from Savings Goal"
+                                }
+                              >
+                                <PiggyBank className="w-2.5 h-2.5 text-white" />
+                              </span>
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <p className="text-white text-sm font-semibold">
                                 {translateCategoryName(getCategoryDisplayName(tx.category, tx.subCategory), language)}
                               </p>
+                              {tx.isFromSavingsGoal && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                  <PiggyBank className="w-2.5 h-2.5 flex-shrink-0" />
+                                  <span>
+                                    {tx.savingsGoalName
+                                      ? `Savings: ${tx.savingsGoalName}`
+                                      : tr("From Savings", "Dari Tabungan")}
+                                  </span>
+                                </span>
+                              )}
                               {tx.eventName && (
                                 <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/20">
                                   {tx.eventName}
@@ -2364,7 +2517,7 @@ export default function TransactionsClient({
                             {tx.title &&
                               tx.title !== getCategoryDisplayName(tx.category, tx.subCategory) &&
                               !(isReceivable && tx.debtParty && tx.title.trim().toLowerCase() === `lent to ${tx.debtParty.trim().toLowerCase()}`) && (
-                                <p className="text-slate-400 text-xs truncate max-w-[170px]">
+                                <p className="text-slate-400 text-xs truncate">
                                   {tx.title}
                                 </p>
                               )}
@@ -2471,7 +2624,7 @@ export default function TransactionsClient({
 
                         <div className="text-right flex flex-col items-end gap-1 flex-shrink-0">
                           <p
-                            className={`text-sm font-bold tracking-tight ${
+                            className={`text-sm font-bold tracking-tight whitespace-nowrap ${
                               isDebtPaid || isReceivableSettled
                                 ? "line-through text-slate-500 opacity-70"
                                 : isIncome || (tx.type === "DEBT" && isLoan) || isClaimable
@@ -2671,232 +2824,434 @@ export default function TransactionsClient({
       />
 
       {/* Collect / Claim Receivable Modal */}
-      {collectingTx && (() => {
-        const isCollectingClaimable = isClaimableCategory(collectingTx.category, collectingTx.subCategory);
-        const remainingCollectAmt = Math.max(0, collectingTx.amount - (Number(collectingTx.debtRepaidAmount) || 0));
-        const selectedCollectWallet = wallets.find((w) => w._id === collectWalletId) || wallets[0];
-        const selectedWalletMeta = selectedCollectWallet
-          ? CURRENCY_INFO[selectedCollectWallet.currency as SupportedCurrency]
-          : null;
+      <AnimatePresence>
+        {collectingTx && (() => {
+          const remainingCollectAmt = Math.max(0, collectingTx.amount - (Number(collectingTx.debtRepaidAmount) || 0));
+          const selectedCollectWallet = wallets.find((w) => w._id === collectWalletId) || wallets[0];
+          const selectedWalletMeta = selectedCollectWallet
+            ? CURRENCY_INFO[selectedCollectWallet.currency as SupportedCurrency]
+            : null;
+          const closeCollectModal = () => {
+            setIsCollectKeypadOpen(false);
+            setIsCollectWalletDropdownOpen(false);
+            setCollectingTx(null);
+          };
 
-        return (
-          <div className="fixed inset-0 z-[85] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
-            <div className="w-full max-w-md bg-[#14161c] border border-white/10 rounded-3xl p-5 space-y-4 shadow-2xl">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-white">
-                    {isCollectingClaimable ? tr("Claim Receivable", "Klaim Piutang") : tr("Collect / Mark Repaid", "Tagih / Tandai Lunas")}
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    {tr("From", "Dari")} {collectingTx.debtParty || collectingTx.withPeople?.[0] || (isCollectingClaimable ? tr("Source", "Sumber") : tr("Borrower", "Peminjam"))} · {tr("Remaining", "Sisa")}{" "}
-                    <strong className={isCollectingClaimable ? "text-emerald-300" : "text-cyan-300"}>
-                      {formatMoney(remainingCollectAmt, collectingTx.currency)}
-                    </strong>
-                  </p>
+          return (
+            <div className="fixed inset-0 z-[85] flex flex-col justify-end sm:items-center sm:justify-center">
+              <motion.div
+                key="collect-backdrop"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={closeCollectModal}
+                className="fixed inset-0 bg-black/80 backdrop-blur-sm"
+              />
+              <motion.div
+                key="collect-sheet"
+                initial={{ y: "100%" }}
+                animate={{ y: 0 }}
+                exit={{ y: "100%" }}
+                transition={{ type: "spring", damping: 28, stiffness: 320 }}
+                className="relative z-[90] w-full max-w-lg mx-auto bg-[#131418] border-t sm:border border-white/10 rounded-t-[2.5rem] sm:rounded-3xl p-5 pb-7 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-base font-bold text-white">
+                      {tr("Collect Receivable", "Tagih Piutang")}
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      {tr("From", "Dari")} {collectingTx.debtParty || collectingTx.withPeople?.[0] || tr("Source", "Sumber")} · {tr("Remaining", "Sisa")}{" "}
+                      <strong className="text-cyan-300">
+                        {formatMoney(remainingCollectAmt, collectingTx.currency)}
+                      </strong>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={closeCollectModal}
+                    className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsCollectKeypadOpen(false);
-                    setIsCollectWalletDropdownOpen(false);
-                    setCollectingTx(null);
-                  }}
-                  className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
 
-              <form onSubmit={handleCollectSubmit} className="space-y-3.5">
-                {/* Amount with Custom Keypad */}
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-semibold text-slate-400">
-                      {isCollectingClaimable ? tr("Amount Claimed", "Jumlah Diklaim") : tr("Amount Collected", "Jumlah Ditagih")} ({getCurrencyDisplayCode(collectingTx.currency)})
-                    </label>
-                    <button
-                      type="button"
+                <form onSubmit={handleCollectSubmit} className="space-y-3.5">
+                  {/* Amount with Custom Keypad */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-semibold text-slate-400">
+                        {tr("Amount Collected", "Jumlah Ditagih")} ({getCurrencyDisplayCode(collectingTx.currency)})
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCollectAmount(String(remainingCollectAmt));
+                          setIsCollectKeypadOpen(true);
+                        }}
+                        className="text-[10px] font-bold text-cyan-300 hover:underline cursor-pointer"
+                      >
+                        {tr("Full Remaining", "Sisa Penuh")}
+                      </button>
+                    </div>
+                    <div
                       onClick={() => {
-                        setCollectAmount(String(remainingCollectAmt));
+                        setIsCollectWalletDropdownOpen(false);
                         setIsCollectKeypadOpen(true);
                       }}
-                      className="text-[10px] font-bold text-cyan-300 hover:underline cursor-pointer"
+                      className={`bg-[#1a1c22] border rounded-2xl px-3.5 py-3 flex items-center gap-2.5 cursor-text transition-colors ${
+                        isCollectKeypadOpen ? "border-cyan-400/60" : "border-white/10"
+                      }`}
                     >
-                      {tr("Full Remaining", "Sisa Penuh")}
-                    </button>
-                  </div>
-                  <div
-                    onClick={() => {
-                      setIsCollectWalletDropdownOpen(false);
-                      setIsCollectKeypadOpen(true);
-                    }}
-                    className={`bg-[#1a1c22] border rounded-2xl px-3.5 py-3 flex items-center gap-2.5 cursor-text transition-colors ${
-                      isCollectKeypadOpen ? "border-cyan-400/60" : "border-white/10"
-                    }`}
-                  >
-                    <span className="px-2 py-0.5 rounded-lg bg-white/10 text-slate-300 text-[11px] font-bold flex-shrink-0">
-                      {getCurrencyDisplayCode(collectingTx.currency)}
-                    </span>
-                    <div className="flex-1 relative">
-                      <input
-                        type="text"
-                        inputMode="none"
-                        readOnly
-                        value={formatCollectDisplayAmount(collectAmount)}
-                        placeholder="0"
-                        className="w-full bg-transparent text-xl font-bold text-white outline-none placeholder-slate-600 cursor-text select-none"
-                      />
-                      {isCollectKeypadOpen && (
-                        <span className="absolute right-0 top-1/2 -translate-y-1/2 w-0.5 h-6 bg-cyan-400 animate-pulse rounded-full" />
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Custom Wallet Dropdown */}
-                <div className="relative" ref={collectWalletDropdownRef}>
-                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                    {tr("Deposit Into Wallet", "Setor ke Dompet")}
-                  </label>
-                  <div
-                    onClick={() => {
-                      setIsCollectKeypadOpen(false);
-                      setIsCollectWalletDropdownOpen((v) => !v);
-                    }}
-                    className="bg-[#1a1c22] border border-white/10 hover:border-white/20 rounded-2xl p-3 flex items-center justify-between cursor-pointer transition-colors"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <WalletTypeIcon type={selectedCollectWallet?.type} size="md" />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          {selectedWalletMeta && (
-                            <CurrencyFlag
-                              flag={selectedWalletMeta.flag}
-                              code={selectedCollectWallet?.currency}
-                              className="text-xs"
-                            />
-                          )}
-                          <p className="text-white font-semibold text-sm truncate">
-                            {selectedCollectWallet?.name || tr("Select wallet", "Pilih dompet")}
-                          </p>
-                        </div>
-                        {selectedCollectWallet && (
-                          <p className="text-[11px] text-slate-400">
-                            {getCurrencyDisplayCode(selectedCollectWallet.currency)} · {formatMoney(selectedCollectWallet.balance, selectedCollectWallet.currency)}
-                          </p>
+                      <span className="px-2 py-0.5 rounded-lg bg-white/10 text-slate-300 text-[11px] font-bold flex-shrink-0">
+                        {getCurrencyDisplayCode(collectingTx.currency)}
+                      </span>
+                      <div className="flex-1 relative">
+                        <input
+                          type="text"
+                          inputMode="none"
+                          readOnly
+                          value={formatCollectDisplayAmount(collectAmount)}
+                          placeholder="0"
+                          className="w-full bg-transparent text-xl font-bold text-white outline-none placeholder-slate-600 cursor-text select-none"
+                        />
+                        {isCollectKeypadOpen && (
+                          <span className="absolute right-0 top-1/2 -translate-y-1/2 w-0.5 h-6 bg-cyan-400 animate-pulse rounded-full" />
                         )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1 text-cyan-300 text-xs font-semibold px-2.5 py-1 rounded-xl bg-white/5">
-                      <span>{tr("Change", "Ubah")}</span>
-                      <ChevronDown
-                        className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                          isCollectWalletDropdownOpen ? "rotate-180" : ""
-                        }`}
-                      />
-                    </div>
                   </div>
 
-                  {isCollectWalletDropdownOpen && (
-                    <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-[95] glass-popup bg-[#1c1d27] border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-fade-in max-h-56 overflow-y-auto">
-                      {wallets.map((w) => {
-                        const isActive = collectWalletId === w._id;
-                        const meta = CURRENCY_INFO[w.currency as SupportedCurrency];
-                        return (
-                          <button
-                            key={w._id}
-                            type="button"
-                            onClick={() => {
-                              setCollectWalletId(w._id);
-                              setIsCollectWalletDropdownOpen(false);
-                            }}
-                            className={`w-full flex items-center justify-between px-4 py-3 text-sm transition-colors cursor-pointer ${
-                              isActive
-                                ? "bg-cyan-500/15 text-cyan-300"
-                                : "text-slate-300 hover:bg-white/5"
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
+                  {/* Custom Wallet Dropdown */}
+                  <div className="relative" ref={collectWalletDropdownRef}>
+                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                      {tr("Deposit Into Wallet", "Setor ke Dompet")}
+                    </label>
+                    <div
+                      onClick={() => {
+                        setIsCollectKeypadOpen(false);
+                        setIsCollectWalletDropdownOpen((v) => !v);
+                      }}
+                      className="bg-[#1a1c22] border border-white/10 hover:border-white/20 rounded-2xl p-3 flex items-center justify-between cursor-pointer transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <WalletTypeIcon type={selectedCollectWallet?.type} size="md" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            {selectedWalletMeta && (
                               <CurrencyFlag
-                                flag={meta?.flag ?? "💳"}
-                                code={w.currency}
-                                className="text-base"
+                                flag={selectedWalletMeta.flag}
+                                code={selectedCollectWallet?.currency}
+                                className="text-xs"
                               />
-                              <div className="text-left min-w-0">
-                                <p className="font-semibold text-sm truncate">{w.name}</p>
-                                <p className="text-[11px] text-slate-400">
-                                  {getCurrencyDisplayCode(w.currency)} · {formatMoney(w.balance, w.currency)}
-                                </p>
-                              </div>
-                            </div>
-                            {isActive && <Check className="w-4 h-4 text-cyan-300 flex-shrink-0 ml-2" />}
-                          </button>
-                        );
-                      })}
+                            )}
+                            <p className="text-white font-semibold text-sm truncate">
+                              {selectedCollectWallet?.name || tr("Select wallet", "Pilih dompet")}
+                            </p>
+                          </div>
+                          {selectedCollectWallet && (
+                            <p className="text-[11px] text-slate-400">
+                              {getCurrencyDisplayCode(selectedCollectWallet.currency)} · {formatMoney(selectedCollectWallet.balance, selectedCollectWallet.currency)}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 text-cyan-300 text-xs font-semibold px-2.5 py-1 rounded-xl bg-white/5">
+                        <span>{tr("Change", "Ubah")}</span>
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                            isCollectWalletDropdownOpen ? "rotate-180" : ""
+                          }`}
+                        />
+                      </div>
                     </div>
-                  )}
-                </div>
 
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                    {tr("Note (optional)", "Catatan (opsional)")}
-                  </label>
-                  <input
-                    type="text"
-                    placeholder={isCollectingClaimable ? tr("e.g. Salary received, refund credited", "mis. Gaji diterima, refund masuk") : tr("e.g. Partial transfer, cash repaid", "mis. Transfer sebagian, tunai lunas")}
-                    value={collectNote}
-                    onFocus={() => setIsCollectKeypadOpen(false)}
-                    onChange={(e) => setCollectNote(e.target.value)}
-                    className="w-full bg-[#1a1c22] border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-cyan-400/50"
-                  />
-                </div>
+                    {isCollectWalletDropdownOpen && (
+                      <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-[95] glass-popup bg-[#1c1d27] border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-fade-in max-h-56 overflow-y-auto">
+                        {wallets.map((w) => {
+                          const isActive = collectWalletId === w._id;
+                          const meta = CURRENCY_INFO[w.currency as SupportedCurrency];
+                          return (
+                            <button
+                              key={w._id}
+                              type="button"
+                              onClick={() => {
+                                setCollectWalletId(w._id);
+                                setIsCollectWalletDropdownOpen(false);
+                              }}
+                              className={`w-full flex items-center justify-between px-4 py-3 text-sm transition-colors cursor-pointer ${
+                                isActive
+                                  ? "bg-cyan-500/15 text-cyan-300"
+                                  : "text-slate-300 hover:bg-white/5"
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <CurrencyFlag
+                                  flag={meta?.flag ?? "💳"}
+                                  code={w.currency}
+                                  className="text-base"
+                                />
+                                <div className="text-left min-w-0">
+                                  <p className="font-semibold text-sm truncate">{w.name}</p>
+                                  <p className="text-[11px] text-slate-400">
+                                    {getCurrencyDisplayCode(w.currency)} · {formatMoney(w.balance, w.currency)}
+                                  </p>
+                                </div>
+                              </div>
+                              {isActive && <Check className="w-4 h-4 text-cyan-300 flex-shrink-0 ml-2" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
 
-                <div className="flex items-center gap-2 pt-1">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                      {tr("Note (optional)", "Catatan (opsional)")}
+                    </label>
+                    <input
+                      type="text"
+                      placeholder={tr("e.g. Partial transfer, cash repaid, salary received", "mis. Transfer sebagian, tunai lunas, gaji diterima")}
+                      value={collectNote}
+                      onFocus={() => setIsCollectKeypadOpen(false)}
+                      onChange={(e) => setCollectNote(e.target.value)}
+                      className="w-full bg-[#1a1c22] border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-cyan-400/50"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={closeCollectModal}
+                      className="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      {tr("Cancel", "Batal")}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={submittingCollect}
+                      className="flex-1 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      {submittingCollect ? tr("Saving...", "Menyimpan...") : tr("Collect Receivable", "Tagih Piutang")}
+                    </button>
+                  </div>
+                </form>
+              </motion.div>
+
+              <CustomKeypadDrawer
+                isOpen={isCollectKeypadOpen}
+                onClose={() => setIsCollectKeypadOpen(false)}
+                title={tr("Amount", "Jumlah")}
+                currencyCode={getCurrencyDisplayCode(collectingTx.currency)}
+                displayValue={formatCollectDisplayAmount(collectAmount) || "0"}
+                value={collectAmount.replace(/,/g, "")}
+                onChange={(val) => setCollectAmount(val)}
+                overlayZIndexClass="z-[95]"
+                panelZIndexClass="z-[100]"
+                onSubmit={() => {
+                  if (/[+\-×÷*/]/.test(collectAmount)) {
+                    setCollectAmount(safeEvaluateMath(collectAmount.replace(/,/g, "")));
+                  } else {
+                    setIsCollectKeypadOpen(false);
+                  }
+                }}
+              />
+            </div>
+          );
+        })()}
+      </AnimatePresence>
+
+      {/* Collect All Receivables Modal */}
+      <AnimatePresence>
+        {collectAllGroup && (() => {
+          const selectedCollectAllWallet = wallets.find((w) => w._id === collectAllWalletId) || wallets[0];
+          const selectedAllWalletMeta = selectedCollectAllWallet
+            ? CURRENCY_INFO[selectedCollectAllWallet.currency as SupportedCurrency]
+            : null;
+          const closeCollectAllModal = () => {
+            if (submittingCollectAll) return;
+            setIsCollectAllWalletDropdownOpen(false);
+            setCollectAllGroup(null);
+          };
+
+          return (
+            <div className="fixed inset-0 z-[85] flex flex-col justify-end sm:items-center sm:justify-center">
+              <motion.div
+                key="collect-all-backdrop"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={closeCollectAllModal}
+                className="fixed inset-0 bg-black/80 backdrop-blur-sm"
+              />
+              <motion.div
+                key="collect-all-sheet"
+                initial={{ y: "100%" }}
+                animate={{ y: 0 }}
+                exit={{ y: "100%" }}
+                transition={{ type: "spring", damping: 28, stiffness: 320 }}
+                className="relative z-[90] w-full max-w-lg mx-auto bg-[#131418] border-t sm:border border-white/10 rounded-t-[2.5rem] sm:rounded-3xl p-5 pb-7 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-base font-bold text-white">
+                      {tr("Collect All Receivables", "Tagih Semua Piutang")}
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      {tr("From", "Dari")} {collectAllGroup.person} · {collectAllGroup.items.length} {tr("items", "item")} · {tr("Total", "Total")}{" "}
+                      <strong className="text-cyan-300">
+                        {formatMoney(collectAllGroup.totalOwed, viewCurrency)}
+                      </strong>
+                    </p>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setIsCollectKeypadOpen(false);
-                      setIsCollectWalletDropdownOpen(false);
-                      setCollectingTx(null);
-                    }}
-                    className="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-bold transition-colors cursor-pointer"
+                    onClick={closeCollectAllModal}
+                    disabled={submittingCollectAll}
+                    className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 cursor-pointer disabled:opacity-50"
                   >
-                    {tr("Cancel", "Batal")}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submittingCollect}
-                    className={`flex-1 py-2.5 rounded-xl text-slate-950 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer ${
-                      isCollectingClaimable ? "bg-emerald-500 hover:bg-emerald-400" : "bg-cyan-500 hover:bg-cyan-400"
-                    }`}
-                  >
-                    {submittingCollect ? tr("Saving...", "Menyimpan...") : isCollectingClaimable ? tr("Claim Receivable", "Klaim Piutang") : tr("Collect / Mark Repaid", "Tagih / Tandai Lunas")}
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
-              </form>
-            </div>
 
-            <CustomKeypadDrawer
-              isOpen={isCollectKeypadOpen}
-              onClose={() => setIsCollectKeypadOpen(false)}
-              title={tr("Amount", "Jumlah")}
-              currencyCode={getCurrencyDisplayCode(collectingTx.currency)}
-              displayValue={formatCollectDisplayAmount(collectAmount) || "0"}
-              value={collectAmount.replace(/,/g, "")}
-              onChange={(val) => setCollectAmount(val)}
-              overlayZIndexClass="z-[95]"
-              panelZIndexClass="z-[100]"
-              onSubmit={() => {
-                if (/[+\-×÷*/]/.test(collectAmount)) {
-                  setCollectAmount(safeEvaluateMath(collectAmount.replace(/,/g, "")));
-                } else {
-                  setIsCollectKeypadOpen(false);
-                }
-              }}
-            />
-          </div>
-        );
-      })()}
+                {/* Items Preview */}
+                <div className="bg-[#1a1c22] border border-white/8 rounded-2xl divide-y divide-white/5 max-h-40 overflow-y-auto">
+                  {collectAllGroup.items.map((item) => {
+                    const rem = Math.max(0, item.amount - (Number(item.debtRepaidAmount) || 0));
+                    return (
+                      <div key={item._id} className="flex items-center justify-between px-3.5 py-2 text-xs">
+                        <span className="text-slate-200 font-medium truncate pr-2">
+                          {item.title || translateCategoryName(getCategoryDisplayName(item.category, item.subCategory), language)}
+                        </span>
+                        <span className="text-cyan-300 font-bold flex-shrink-0">
+                          {formatMoney(rem, item.currency)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <form onSubmit={handleCollectAllSubmit} className="space-y-3.5">
+                  {/* Custom Wallet Dropdown */}
+                  <div className="relative" ref={collectAllWalletDropdownRef}>
+                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                      {tr("Deposit Into Wallet", "Setor ke Dompet")}
+                    </label>
+                    <div
+                      onClick={() => setIsCollectAllWalletDropdownOpen((v) => !v)}
+                      className="bg-[#1a1c22] border border-white/10 hover:border-white/20 rounded-2xl p-3 flex items-center justify-between cursor-pointer transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <WalletTypeIcon type={selectedCollectAllWallet?.type} size="md" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            {selectedAllWalletMeta && (
+                              <CurrencyFlag
+                                flag={selectedAllWalletMeta.flag}
+                                code={selectedCollectAllWallet?.currency}
+                                className="text-xs"
+                              />
+                            )}
+                            <p className="text-white font-semibold text-sm truncate">
+                              {selectedCollectAllWallet?.name || tr("Select wallet", "Pilih dompet")}
+                            </p>
+                          </div>
+                          {selectedCollectAllWallet && (
+                            <p className="text-[11px] text-slate-400">
+                              {getCurrencyDisplayCode(selectedCollectAllWallet.currency)} · {formatMoney(selectedCollectAllWallet.balance, selectedCollectAllWallet.currency)}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 text-cyan-300 text-xs font-semibold px-2.5 py-1 rounded-xl bg-white/5">
+                        <span>{tr("Change", "Ubah")}</span>
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                            isCollectAllWalletDropdownOpen ? "rotate-180" : ""
+                          }`}
+                        />
+                      </div>
+                    </div>
+
+                    {isCollectAllWalletDropdownOpen && (
+                      <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-[95] glass-popup bg-[#1c1d27] border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-fade-in max-h-56 overflow-y-auto">
+                        {wallets.map((w) => {
+                          const isActive = collectAllWalletId === w._id;
+                          const meta = CURRENCY_INFO[w.currency as SupportedCurrency];
+                          return (
+                            <button
+                              key={w._id}
+                              type="button"
+                              onClick={() => {
+                                setCollectAllWalletId(w._id);
+                                setIsCollectAllWalletDropdownOpen(false);
+                              }}
+                              className={`w-full flex items-center justify-between px-4 py-3 text-sm transition-colors cursor-pointer ${
+                                isActive
+                                  ? "bg-cyan-500/15 text-cyan-300"
+                                  : "text-slate-300 hover:bg-white/5"
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <CurrencyFlag
+                                  flag={meta?.flag ?? "💳"}
+                                  code={w.currency}
+                                  className="text-base"
+                                />
+                                <div className="text-left min-w-0">
+                                  <p className="font-semibold text-sm truncate">{w.name}</p>
+                                  <p className="text-[11px] text-slate-400">
+                                    {getCurrencyDisplayCode(w.currency)} · {formatMoney(w.balance, w.currency)}
+                                  </p>
+                                </div>
+                              </div>
+                              {isActive && <Check className="w-4 h-4 text-cyan-300 flex-shrink-0 ml-2" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                      {tr("Note (optional)", "Catatan (opsional)")}
+                    </label>
+                    <input
+                      type="text"
+                      placeholder={tr("e.g. Batch settlement, all repaid", "mis. Pelunasan sekaligus, semua lunas")}
+                      value={collectAllNote}
+                      onChange={(e) => setCollectAllNote(e.target.value)}
+                      className="w-full bg-[#1a1c22] border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-cyan-400/50"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={closeCollectAllModal}
+                      disabled={submittingCollectAll}
+                      className="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {tr("Cancel", "Batal")}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={submittingCollectAll}
+                      className="flex-1 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      {submittingCollectAll
+                        ? tr("Collecting...", "Menagih...")
+                        : `${tr("Collect All", "Tagih Semua")} (${collectAllGroup.items.length})`}
+                    </button>
+                  </div>
+                </form>
+              </motion.div>
+            </div>
+          );
+        })()}
+      </AnimatePresence>
 
       {/* Convert Paid Debt Modal */}
       {convertingTx && (

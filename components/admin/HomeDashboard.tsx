@@ -5,11 +5,8 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
-  Eye,
-  EyeOff,
   Search,
   Bell,
-  HelpCircle,
   Plus,
   Target,
 } from "lucide-react";
@@ -17,6 +14,8 @@ import { formatMoney } from "@/lib/currency";
 import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
 import CategoryIcon from "@/components/ui/CategoryIcon";
 import BudgetCategoryIcons from "@/components/admin/budget/BudgetCategoryIcons";
+import TotalBalanceCard from "@/components/admin/TotalBalanceCard";
+import type { TotalBalanceHistory } from "@/lib/balanceHistory";
 import { getBudgetCategoryIcons, getBudgetDisplayName } from "@/lib/budgetUtils";
 import { getCategoryDisplayName, isClaimableCategory } from "@/lib/categories";
 import { useAdminModal } from "@/hooks/useAdminModal";
@@ -90,6 +89,7 @@ interface HomeDashboardProps {
   previousMonthTransactions: Transaction[];
   budgets: Budget[];
   totalBalanceConverted: number;
+  totalBalanceHistory: TotalBalanceHistory;
   totalIncomeConverted: number;
   totalExpenseConverted: number;
   monthYear: string;
@@ -103,6 +103,7 @@ export default function HomeDashboard({
   previousMonthTransactions,
   budgets,
   totalBalanceConverted,
+  totalBalanceHistory,
   totalIncomeConverted,
   totalExpenseConverted,
   monthYear,
@@ -122,7 +123,6 @@ export default function HomeDashboard({
       }
     }
   }, []);
-  const [showTooltip, setShowTooltip] = useState(false);
   const { openModal } = useAdminModal();
   const { language, tr } = useLanguage();
   const [unreadCount, setUnreadCount] = useState(0);
@@ -143,67 +143,49 @@ export default function HomeDashboard({
   return (
     <div className="px-4 pt-4 pb-nav-safe max-w-lg mx-auto space-y-6">
       {/* ── Top Header ──────────────────────────────────────────────────── */}
-      <div className="pt-2">
-        <div className="flex items-center justify-between">
-          {/* Total balance display with eye icon */}
-          <div className="flex items-center gap-2.5">
-            <span className="text-white font-extrabold text-2xl sm:text-3xl tracking-tight">
-              ≈ {hideBalance ? "••••••" : formatMoney(totalBalanceConverted, globalCurrency)}
-            </span>
-            <button
-              onClick={() => setHideBalance((h) => !h)}
-              className="p-1 rounded-full text-slate-400 hover:text-white transition-colors"
-              aria-label={hideBalance ? tr("Show balance", "Tampilkan saldo") : tr("Hide balance", "Sembunyikan saldo")}
-            >
-              {hideBalance ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-            </button>
-          </div>
-
-          {/* Right action icons */}
-          <div className="flex items-center gap-2">
-            <Link
-              href="/transactions"
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 hover:text-white transition-colors"
-              aria-label={tr("Search transactions", "Cari transaksi")}
-            >
-              <Search className="w-4 h-4 sm:w-5 sm:h-5" />
-            </Link>
-
-            {/* Bell → Notifications page with unread badge */}
-            <Link
-              href="/notifications"
-              className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 hover:text-white transition-colors"
-              aria-label={tr("Notifications", "Notifikasi")}
-              title={tr("Notifications", "Notifikasi")}
-            >
-              <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
-              {unreadCount > 0 && (
-                <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full ring-2 ring-[#0f1013]" />
-              )}
-            </Link>
-          </div>
+      <div className="pt-2 flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+            {tr("YOUR FINANCES", "KEUANGAN ANDA")}
+          </p>
+          <h1 className="text-white font-extrabold text-2xl sm:text-[26px] tracking-tight leading-tight">
+            {tr("Overview", "Ringkasan")}
+          </h1>
         </div>
 
-        {/* Subtitle with info tooltip */}
-        <div className="flex items-center gap-1.5 mt-1 text-xs text-slate-400">
-          <span>{tr("Total balance", "Total saldo")} · {globalCurrency}</span>
-          <button
-            onClick={() => setShowTooltip((t) => !t)}
-            className="hover:text-slate-200 transition-colors"
+        {/* Right action icons */}
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <Link
+            href="/transactions"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 hover:text-white transition-colors"
+            aria-label={tr("Search transactions", "Cari transaksi")}
           >
-            <HelpCircle className="w-3.5 h-3.5" />
-          </button>
-        </div>
+            <Search className="w-4 h-4 sm:w-5 sm:h-5" />
+          </Link>
 
-        {showTooltip && (
-          <div className="mt-2 p-3 rounded-2xl bg-[#1a1c22] border border-white/10 text-xs text-slate-300 animate-fade-in shadow-xl">
-            {tr(
-              `Total balance reflects the sum of all your wallets converted into your global currency (${globalCurrency}). Change your global currency anytime in Account Settings.`,
-              `Total saldo mencerminkan jumlah seluruh dompet Anda yang dikonversi ke mata uang global (${globalCurrency}). Ubah mata uang global kapan saja di Pengaturan Akun.`
+          {/* Bell → Notifications page with unread badge */}
+          <Link
+            href="/notifications"
+            className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 hover:text-white transition-colors"
+            aria-label={tr("Notifications", "Notifikasi")}
+            title={tr("Notifications", "Notifikasi")}
+          >
+            <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
+            {unreadCount > 0 && (
+              <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full ring-2 ring-[#0f1013]" />
             )}
-          </div>
-        )}
+          </Link>
+        </div>
       </div>
+
+      {/* ── Total Balance Hero Card (non-excluded wallets + history) ────── */}
+      <TotalBalanceCard
+        totalBalanceConverted={totalBalanceConverted}
+        globalCurrency={globalCurrency}
+        history={totalBalanceHistory}
+        hideBalance={hideBalance}
+        onToggleHideBalance={() => setHideBalance((h) => !h)}
+      />
 
       {/* ── My Wallets Card (shows max of 3 wallets) ────────────────────── */}
       <div className="money-card p-5 bg-[#141519] border border-white/8 rounded-3xl shadow-xl">

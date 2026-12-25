@@ -6,6 +6,24 @@ import type {
   SavingsTriggerMode,
 } from "@/lib/savingsPlanUtils";
 
+export interface SavingsSpendRecord {
+  _id: string;
+  allocationId?: string;
+  allocationName: string;
+  claimableId?: string;
+  amount: number;
+  convertedWalletAmount: number;
+  walletId: string;
+  walletName: string;
+  walletCurrency: string;
+  transactionId?: string;
+  category: string;
+  subCategory?: string;
+  note?: string;
+  spentAt: string;
+  revertedAt?: string;
+}
+
 export interface SavingsActivityLogRecord {
   _id: string;
   type:
@@ -17,11 +35,13 @@ export interface SavingsActivityLogRecord {
     | "MANUAL_SAVINGS_ADJUST"
     | "PERIOD_ARCHIVED"
     | "AUTO_DRAWDOWN"
+    | "BALANCE_BELOW_FLOOR"
     | "BALANCE_ADJUSTMENT"
     | "TRANSFER_IN_SCOPE"
     | "TRANSFER_OUT_SCOPE"
     | "GOAL_TRANSFER"
     | "ALLOCATION_SPEND"
+    | "UNDO_SPEND"
     | "SURPLUS_DROP";
   title: string;
   message: string;
@@ -69,8 +89,11 @@ export interface SavingsPeriodHistoryRecord {
   archivedAt: string;
 }
 
+export type SafetyFloorMode = "OFF" | "WARN" | "CONFIRM";
+
 export interface SavingsPlanSettings {
   preventBelowExpectedBalance: boolean;
+  safetyFloorMode?: SafetyFloorMode;
 }
 
 export interface SavingsPlanTransferRecord {
@@ -97,6 +120,7 @@ export interface SavingsPlanConfig {
   triggerMode: SavingsTriggerMode;
   minimumBalanceThreshold: number;
   surplusTriggerThreshold: number;
+  manualSavingsOffset: number;
   lockedSavings: number;
   settings: SavingsPlanSettings;
   includedWalletIds: string[];
@@ -115,6 +139,7 @@ export interface SavingsPlanConfig {
   claimedAllocations: ClaimedAllocationRecord[];
   periodHistory: SavingsPeriodHistoryRecord[];
   planTransfers: SavingsPlanTransferRecord[];
+  spendRecords: SavingsSpendRecord[];
   activityLogs: SavingsActivityLogRecord[];
 }
 

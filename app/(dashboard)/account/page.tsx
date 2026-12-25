@@ -26,6 +26,7 @@ import ThemeColorModal from "@/components/ThemeColorModal";
 import LanguageModal from "@/components/admin/LanguageModal";
 import ProfileColorModal, { getProfilePresetByGradient } from "@/components/admin/ProfileColorModal";
 import { CURRENCY_INFO, SupportedCurrency } from "@/lib/currency";
+import { canAccessWrapped } from "@/lib/wrappedAccess";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import { useTheme } from "@/context/ThemeContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -46,6 +47,7 @@ interface Wallet {
 export default function AccountPage() {
   const [userName, setUserName] = useState("Declane");
   const [userEmail, setUserEmail] = useState("declane.docs@gmail.com");
+  const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
   const [baseCurrency, setBaseCurrency] = useState("IDR");
   const [profileColor, setProfileColor] = useState("from-pink-500 to-rose-400");
   const [userImage, setUserImage] = useState<string | null>(null);
@@ -97,6 +99,7 @@ export default function AccountPage() {
     const applyUserData = (user: Record<string, string>) => {
       setUserName(user.name || "Declane");
       setUserEmail(user.email || "declane.docs@gmail.com");
+      setVerifiedEmail(user.email || null);
       setIsVerified(Boolean(user.isVerified));
       setAuthProvider((user.authProvider as "credentials" | "google") || "credentials");
       if (user.baseCurrency) setBaseCurrency(user.baseCurrency);
@@ -165,6 +168,9 @@ export default function AccountPage() {
     flag: "🌐",
     name: baseCurrency,
   };
+  const wrappedAccess = canAccessWrapped(verifiedEmail);
+  const showWrappedEntry = wrappedAccess.allowed;
+  const wrappedYear = wrappedAccess.wrappedYear;
 
   return (
     <div className="px-4 pt-3 pb-nav-safe max-w-lg mx-auto space-y-5">
@@ -261,6 +267,50 @@ export default function AccountPage() {
           </div>
         </Link>
       </div>
+
+      {/* ── Published Seasonal Entry: Money Docs Wrapped ─────────────────── */}
+      {showWrappedEntry && (
+        <Link
+          href="/wrapped"
+          className="group relative flex items-center justify-between gap-3.5 p-4 rounded-3xl border overflow-hidden transition-all duration-200 hover:scale-[1.01] active:scale-[0.99] shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary-light)]"
+          style={{
+            background:
+              "linear-gradient(135deg, color-mix(in oklab, var(--color-primary) 20%, #141519) 0%, #141519 52%, rgba(6, 182, 212, 0.16) 100%)",
+            borderColor: "var(--color-primary-border)",
+          }}
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <img
+              src="/assets/icons/MoneyDocs_Logomark_Square.png"
+              alt="Money Docs"
+              className="w-10 h-10 rounded-xl object-cover flex-shrink-0 border border-white/15 shadow-md"
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="text-white font-bold text-sm tracking-tight">
+                  Money Docs Wrapped
+                </p>
+                <span
+                  className="inline-flex items-center text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-widest border"
+                  style={{
+                    backgroundColor: "var(--color-primary-subtle)",
+                    color: "var(--color-primary-light)",
+                    borderColor: "var(--color-primary-border)",
+                  }}
+                >
+                  {wrappedYear}
+                </span>
+              </div>
+              <p className="text-slate-300/80 text-xs mt-0.5 truncate">
+                {language === "id"
+                  ? "Kilas balik keuangan tahunanmu"
+                  : "Your story-style year in review"}
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="w-5 h-5 text-slate-300 flex-shrink-0 group-hover:translate-x-0.5 transition-transform" />
+        </Link>
+      )}
 
       {/* â”€â”€ Menu List Items â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       <div className="money-card bg-[#141519] border border-white/8 rounded-3xl divide-y divide-white/5 overflow-hidden shadow-lg">
@@ -458,9 +508,7 @@ export default function AccountPage() {
             <div>
               <p className="text-white font-semibold text-sm">{t.account.languageSettings}</p>
               <p className="text-slate-400 text-xs flex items-center gap-1.5 mt-0.5">
-                <span className="text-sm leading-none" aria-hidden="true">
-                  {currentLanguageMeta.flag}
-                </span>
+                <CurrencyFlag flag={currentLanguageMeta.flag} code={currentLanguageMeta.code} className="text-sm" />
                 <span>{currentLanguageMeta.nativeName}</span>
               </p>
             </div>

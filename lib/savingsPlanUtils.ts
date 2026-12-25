@@ -66,6 +66,11 @@ export interface SavingsSurplusEvaluation {
   floatingSpendableCash: number;
   minimumBalanceThreshold: number;
   effectiveBalanceGate: number;
+  manualSavingsOffset: number;
+  normalAvailableSavings: number;
+  bufferRemaining: number;
+  floorDipAmount: number;
+  isUsingFloorOverride: boolean;
   peakNetSurplus: number;
   hasSurplusDecreased: boolean;
   surplusDropAmount: number;
@@ -206,6 +211,7 @@ export function evaluateSavingsSurplus(params: {
   lockedSavings?: number;
   claimedSavingsTotal?: number;
   minimumBalanceThreshold?: number;
+  manualSavingsOffset?: number;
   targetAmount: number;
   surplusTriggerThreshold?: number;
   currency?: string;
@@ -224,6 +230,8 @@ export function evaluateSavingsSurplus(params: {
   const surplusTriggerThreshold = Math.max(0, roundVal(params.surplusTriggerThreshold || 0));
   const minimumBalanceThreshold = Math.max(0, roundVal(params.minimumBalanceThreshold || 0));
   const effectiveBalanceGate = roundVal(minimumBalanceThreshold + surplusTriggerThreshold);
+  const manualSavingsOffset = roundVal(Number(params.manualSavingsOffset) || 0);
+  const isUsingFloorOverride = Math.abs(manualSavingsOffset) > 0;
 
   const totalScopedBalance = roundVal(params.totalScopedBalance ?? 0);
   const claimedSavingsTotal = roundVal(Math.max(0, params.claimedSavingsTotal ?? 0));
@@ -257,6 +265,11 @@ export function evaluateSavingsSurplus(params: {
       floatingSpendableCash,
       minimumBalanceThreshold,
       effectiveBalanceGate,
+      manualSavingsOffset,
+      normalAvailableSavings: 0,
+      bufferRemaining: 0,
+      floorDipAmount: 0,
+      isUsingFloorOverride,
       peakNetSurplus,
       hasSurplusDecreased,
       surplusDropAmount,
@@ -273,7 +286,18 @@ export function evaluateSavingsSurplus(params: {
     };
   }
 
-  if (floatingSpendableCash <= effectiveBalanceGate) {
+  const normalAvailableSavings = floorToCurrencyUnit(
+    Math.max(0, floatingSpendableCash - effectiveBalanceGate),
+    decimals
+  );
+  const availableSavings = floorToCurrencyUnit(
+    Math.min(floatingSpendableCash, Math.max(0, normalAvailableSavings + manualSavingsOffset)),
+    decimals
+  );
+  const bufferRemaining = roundVal(Math.max(0, floatingSpendableCash - availableSavings));
+  const floorDipAmount = roundVal(Math.max(0, effectiveBalanceGate - bufferRemaining));
+
+  if (availableSavings <= 0) {
     const amountToTrigger = roundVal(Math.max(0, effectiveBalanceGate - floatingSpendableCash));
     const planSavedAmount = Math.min(claimedSavingsTotal, targetAmount);
     const planPercentComplete = Math.min(100, Math.round((planSavedAmount / targetAmount) * 100));
@@ -291,6 +315,11 @@ export function evaluateSavingsSurplus(params: {
       floatingSpendableCash,
       minimumBalanceThreshold,
       effectiveBalanceGate,
+      manualSavingsOffset,
+      normalAvailableSavings,
+      bufferRemaining,
+      floorDipAmount,
+      isUsingFloorOverride,
       peakNetSurplus,
       hasSurplusDecreased,
       surplusDropAmount,
@@ -305,14 +334,12 @@ export function evaluateSavingsSurplus(params: {
       amountToTrigger,
       statusMessage: isBelowExpectedMoney
         ? `Scoped balance (${totalScopedBalance} ${displayCode}) is below expected ${expectedExistingMoney} ${displayCode} (Threshold + Claimed Savings).`
+        : manualSavingsOffset < 0
+        ? `Savings held back by manual adjustment (${manualSavingsOffset} ${displayCode}).`
         : `Scoped balance must exceed ${effectiveBalanceGate} ${displayCode} before new savings start counting.`,
     };
   }
 
-  const availableSavings = floorToCurrencyUnit(
-    Math.max(0, floatingSpendableCash - effectiveBalanceGate),
-    decimals
-  );
   const totalProgress = roundVal(availableSavings + claimedSavingsTotal);
   const planSavedAmount = Math.min(totalProgress, targetAmount);
   const planPercentComplete = Math.min(100, Math.round((planSavedAmount / targetAmount) * 100));
@@ -332,6 +359,11 @@ export function evaluateSavingsSurplus(params: {
     floatingSpendableCash,
     minimumBalanceThreshold,
     effectiveBalanceGate,
+    manualSavingsOffset,
+    normalAvailableSavings,
+    bufferRemaining,
+    floorDipAmount,
+    isUsingFloorOverride,
     peakNetSurplus,
     hasSurplusDecreased,
     surplusDropAmount,
@@ -345,8 +377,10 @@ export function evaluateSavingsSurplus(params: {
     isPlanTargetReached,
     amountToTrigger: 0,
     statusMessage: isPlanTargetReached
-      ? "Target Reached! Your scoped balance above the minimum threshold has fulfilled your Savings Plan goal."
-      : `Minimum balance gate cleared — ${availableSavings} ${displayCode} above ${effectiveBalanceGate} ${displayCode} is actively allocating.`,
+      ? "Target Reached! Your savings have fulfilled your Savings Plan goal."
+      : floorDipAmount > 0
+      ? `Manual override active — ${availableSavings} ${displayCode} counting toward goals (${floorDipAmount} ${displayCode} below your normal safety floor).`
+      : `Minimum balance floor cleared — ${availableSavings} ${displayCode} above ${effectiveBalanceGate} ${displayCode} is actively allocating.`,
   };
 }
 
@@ -582,10 +616,8 @@ export function allocateSavingsByPriority(
     const effectiveTargetAmount = item.effectiveTargetAmount;
     const remainingToTarget = Math.max(0, effectiveTargetAmount - allocatedAmount);
     const percentComplete =
-      effectiveTargetAmount > 0
-        ? Math.min(100, Math.round((allocatedAmount / effectiveTargetAmount) * 100))
-        : item.spentAmount > 0
-        ? 100
+      item.targetAmount > 0
+        ? Math.min(100, Math.round(((item.spentAmount + allocatedAmount) / item.targetAmount) * 100))
         : 0;
     const isTargetReached =
       (effectiveTargetAmount > 0 && allocatedAmount >= effectiveTargetAmount) ||
@@ -597,9 +629,10 @@ export function allocateSavingsByPriority(
         : 0;
     const isFullyTransferred =
       transferredAmount >= item.targetAmount && item.targetAmount > 0;
+    // Allow spending from both completed AND in-progress goals up to what's actually allocated/saved
     const remainingSpendable = isTargetReached
       ? Math.max(0, effectiveTargetAmount)
-      : Math.max(0, transferredAmount - item.spentAmount);
+      : Math.max(0, allocatedAmount);
     const isFullySpent = item.spentAmount >= item.targetAmount && item.targetAmount > 0;
 
     return {

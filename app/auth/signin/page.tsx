@@ -797,7 +797,7 @@ function AuthForm() {
               {/* Logo & Header */}
               <div className="flex flex-col items-center mb-6">
                 <Image
-                  src="/assets/icons/MoneyDocs_Logomark_Transparent.png"
+                  src="/assets/icons/MoneyDocs_Logomark_Circle.png"
                   alt="Money Docs Logo"
                   width={44}
                   height={44}

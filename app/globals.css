@@ -553,3 +553,182 @@ body {
     box-shadow: none;
   }
 }
+
+/* ==========================================================================
+   Money Docs Wrapped Story Transitions & Choreography
+   ========================================================================== */
+
+@keyframes wrappedEnterNext {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 34px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes wrappedEnterPrev {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -34px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes wrappedReveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0) scale(0.975);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes wrappedPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.72) rotate(-6deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes wrappedBarGrowY {
+  0% {
+    transform: scaleY(0);
+    opacity: 0.35;
+  }
+  70% {
+    transform: scaleY(1.05);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes wrappedBarGrowX {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.4;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes wrappedAutoProgress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes wrappedFloatOrb {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(12px, -16px, 0) scale(1.08);
+  }
+}
+
+@keyframes wrappedSparkleDrift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.6);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.85;
+  }
+  75% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(var(--drift-x, 12px), -44px, 0) scale(1.1);
+    opacity: 0;
+  }
+}
+
+@keyframes wrappedBounceCue {
+  0%, 100% {
+    transform: translateY(0);
+    opacity: 0.65;
+  }
+  50% {
+    transform: translateY(4px);
+    opacity: 1;
+  }
+}
+
+.wrapped-progress-fill {
+  transform-origin: left center;
+  animation: wrappedAutoProgress var(--wrapped-duration, 7000ms) linear both;
+}
+
+.wrapped-progress-paused {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wrapped-enter-next {
+    animation: wrappedEnterNext 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .wrapped-enter-prev {
+    animation: wrappedEnterPrev 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .wrapped-reveal {
+    animation: wrappedReveal 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: var(--d, 0ms);
+  }
+
+  .wrapped-pop {
+    animation: wrappedPop 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: var(--d, 0ms);
+  }
+
+  .wrapped-bar-y {
+    transform-origin: bottom center;
+    animation: wrappedBarGrowY 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .wrapped-bar-x {
+    transform-origin: left center;
+    animation: wrappedBarGrowX 720ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .wrapped-orb {
+    animation: wrappedFloatOrb 9s ease-in-out infinite;
+  }
+
+  .wrapped-sparkle {
+    animation: wrappedSparkleDrift var(--dur, 4.2s) ease-out infinite;
+    animation-delay: var(--delay, 0s);
+  }
+
+  .wrapped-bounce-cue {
+    animation: wrappedBounceCue 1.9s ease-in-out infinite;
+  }
+}
+

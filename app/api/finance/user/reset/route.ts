@@ -6,6 +6,8 @@ import User from "@/models/User";
 import Transaction from "@/models/Transaction";
 import Budget from "@/models/Budget";
 import Wallet from "@/models/Wallet";
+import BalanceAdjustment from "@/models/BalanceAdjustment";
+import DeletedWalletHistory from "@/models/DeletedWalletHistory";
 import EventModel from "@/models/Event";
 
 export async function POST(req: NextRequest) {
@@ -32,11 +34,22 @@ export async function POST(req: NextRequest) {
 
   const userId = user._id;
 
-  // Clear all transactions, budgets, events, and reset wallet balances to 0
+  const ownedWallets = await Wallet.find({ userId }).select("_id").lean();
+  const ownedWalletIds = ownedWallets.map((w) => w._id);
+
+  // Clear all transactions, budgets, events, balance adjustments, deleted wallet history, and reset wallet balances to 0
   await Promise.all([
     Transaction.deleteMany({ userId }),
     Budget.deleteMany({ userId }),
     EventModel.deleteMany({ userId }),
+    DeletedWalletHistory.deleteMany({ userId }),
+    DeletedWalletHistory.updateMany(
+      { includedForUserIds: userId },
+      { $pull: { includedForUserIds: userId } }
+    ),
+    ...(ownedWalletIds.length > 0
+      ? [BalanceAdjustment.deleteMany({ walletId: { $in: ownedWalletIds } })]
+      : []),
     Wallet.updateMany({ userId }, { $set: { balance: 0 } }),
   ]);
 

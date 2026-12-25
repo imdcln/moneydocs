@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { connectDB } from "@/lib/mongoose";
 import Wallet from "@/models/Wallet";
 import Transaction from "@/models/Transaction";
+import BalanceAdjustment from "@/models/BalanceAdjustment";
 import User from "@/models/User";
 import SavingsPlan from "@/models/SavingsPlan";
 import { getExchangeRates, convertCurrency } from "@/lib/currency";
@@ -66,7 +67,8 @@ export async function POST(req: NextRequest) {
     Wallet.findByIdAndUpdate(toWalletId, { $inc: { balance: destinationAmount } }),
   ];
 
-  // Create transaction records excluded from income/expense reports so cashflow totals stay accurate
+  // Create transaction records excluded from income/expense reports so cashflow totals stay accurate.
+  // When excludeFromReport is true, record non-transaction balance deltas instead so history stays exact without ghost transactions.
   if (!Boolean(excludeFromReport)) {
     ops.push(
       Transaction.create({
@@ -94,6 +96,39 @@ export async function POST(req: NextRequest) {
         date: new Date(),
         description: `Internal transfer from ${fromWallet.name}`,
         excludeFromReport: true,
+      })
+    );
+  } else {
+    const transferTime = new Date();
+    const fromPrev = fromWallet.balance || 0;
+    const toPrev = toWallet.balance || 0;
+    const cleanNote = note?.trim();
+    ops.push(
+      BalanceAdjustment.create({
+        userId,
+        walletId: fromWallet._id,
+        walletName: fromWallet.name,
+        currency: fromWallet.currency,
+        previousBalance: fromPrev,
+        newBalance: fromPrev - numAmount,
+        delta: -numAmount,
+        note: cleanNote || `Transfer to ${toWallet.name}`,
+        source: "TRANSFER",
+        createdAt: transferTime,
+        updatedAt: transferTime,
+      }),
+      BalanceAdjustment.create({
+        userId,
+        walletId: toWallet._id,
+        walletName: toWallet.name,
+        currency: toWallet.currency,
+        previousBalance: toPrev,
+        newBalance: toPrev + destinationAmount,
+        delta: destinationAmount,
+        note: cleanNote || `Transfer from ${fromWallet.name}`,
+        source: "TRANSFER",
+        createdAt: transferTime,
+        updatedAt: transferTime,
       })
     );
   }

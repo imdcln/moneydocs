@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import SavingsPlan, { type SavingsActivityType } from "@/models/SavingsPlan";
+import SavingsPlan, { type SafetyFloorMode, type SavingsActivityType } from "@/models/SavingsPlan";
 import Wallet from "@/models/Wallet";
 import User from "@/models/User";
 import Notification from "@/models/Notification";
@@ -171,19 +171,58 @@ export async function appendSavingsActivityLog(
   );
 }
 
+export type { SafetyFloorMode };
+
+export interface SavingsBalanceGuardResult {
+  allowed: boolean;
+  mode: SafetyFloorMode;
+  requiresConfirm?: boolean;
+  warning?: string;
+  error?: string;
+  shortfall?: number;
+  projectedBalance?: number;
+  expectedMinimum?: number;
+  currency?: string;
+}
+
 /**
- * Checks whether a proposed set of wallet balance deltas (in each wallet's currency)
- * would drop the user's total scoped balance below `threshold + totalClaimedSavings`
- * when `settings.preventBelowExpectedBalance` is enabled on their Savings Plan.
+ * Resolves the active Safety Floor alert mode, gracefully mapping legacy plans
+ * that only stored `preventBelowExpectedBalance`.
+ */
+export function resolveSafetyFloorMode(settings?: {
+  safetyFloorMode?: SafetyFloorMode | string;
+  preventBelowExpectedBalance?: boolean;
+}): SafetyFloorMode {
+  const mode = settings?.safetyFloorMode;
+  if (mode === "OFF" || mode === "WARN" || mode === "CONFIRM") {
+    return mode;
+  }
+  return settings?.preventBelowExpectedBalance ? "CONFIRM" : "WARN";
+}
+
+/**
+ * Evaluates whether a proposed set of wallet balance deltas (in each wallet's currency)
+ * would drop the user's total scoped balance below `Safety Floor + Claimables`.
+ *
+ * - OFF: never warns or prompts.
+ * - WARN (default): always allows saving and returns a calm warning message.
+ * - CONFIRM: returns `requiresConfirm: true` unless `options.confirmBelowFloor` is true,
+ *   so users get a mindful pause without ever being dead-end blocked from logging real spending.
  */
 export async function checkSavingsBalanceGuard(
   userId: mongoose.Types.ObjectId | string,
-  walletDeltas: Array<{ walletId: string; walletCurrency: string; delta: number }>
-): Promise<{ allowed: boolean; error?: string }> {
+  walletDeltas: Array<{ walletId: string; walletCurrency: string; delta: number }>,
+  options?: { confirmBelowFloor?: boolean }
+): Promise<SavingsBalanceGuardResult> {
   const uid = typeof userId === "string" ? new mongoose.Types.ObjectId(userId) : userId;
   const planDoc = await SavingsPlan.findOne({ userId: uid }).lean();
-  if (!planDoc || !planDoc.settings?.preventBelowExpectedBalance) {
-    return { allowed: true };
+  if (!planDoc) {
+    return { allowed: true, mode: "OFF" };
+  }
+
+  const mode = resolveSafetyFloorMode(planDoc.settings);
+  if (mode === "OFF") {
+    return { allowed: true, mode };
   }
 
   const includedIds = (planDoc.includedWalletIds || []).map((id) => String(id));
@@ -205,7 +244,7 @@ export async function checkSavingsBalanceGuard(
 
   netDeltaInPlanCurrency = roundVal(netDeltaInPlanCurrency);
   if (netDeltaInPlanCurrency >= 0) {
-    return { allowed: true };
+    return { allowed: true, mode };
   }
 
   const userDoc = (await User.findById(uid).select("email").lean()) as { email?: string } | null;
@@ -229,11 +268,35 @@ export async function checkSavingsBalanceGuard(
   const projectedBalance = roundVal(totalScopedBalance + netDeltaInPlanCurrency);
 
   if (projectedBalance < expectedMinimum) {
+    const shortfall = roundVal(expectedMinimum - projectedBalance);
+    const label = claimedTotal > 0 ? "Safety Floor + Claimables" : "Safety Floor";
+
+    if (mode === "CONFIRM" && !options?.confirmBelowFloor) {
+      const promptMsg = `This change brings your scoped balance to ${projectedBalance.toLocaleString()} ${displayCode} — ${shortfall.toLocaleString()} ${displayCode} below your ${label} (${expectedMinimum.toLocaleString()} ${displayCode}). Save anyway?`;
+      return {
+        allowed: false,
+        mode,
+        requiresConfirm: true,
+        error: promptMsg,
+        warning: promptMsg,
+        shortfall,
+        projectedBalance,
+        expectedMinimum,
+        currency: planCurrency,
+      };
+    }
+
+    const warningMsg = `Heads up: scoped balance (${projectedBalance.toLocaleString()} ${displayCode}) is ${shortfall.toLocaleString()} ${displayCode} below your ${label} (${expectedMinimum.toLocaleString()} ${displayCode}).`;
     return {
-      allowed: false,
-      error: `Blocked by Savings Plan Guard: this change would bring your scoped balance to ${projectedBalance.toLocaleString()} ${displayCode}, below your protected Threshold + Savings (${expectedMinimum.toLocaleString()} ${displayCode}).`,
+      allowed: true,
+      mode,
+      warning: warningMsg,
+      shortfall,
+      projectedBalance,
+      expectedMinimum,
+      currency: planCurrency,
     };
   }
 
-  return { allowed: true };
+  return { allowed: true, mode };
 }

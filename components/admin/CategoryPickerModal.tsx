@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, ChevronDown, ChevronRight, Search, Check } from "lucide-react";
 import { CATEGORIES_TREE, ParentCategory, SubCategory } from "@/lib/categories";
@@ -26,6 +27,7 @@ export default function CategoryPickerModal({
   onSelect,
 }: CategoryPickerModalProps) {
   const { language, tr } = useLanguage();
+  const [mounted, setMounted] = useState(false);
   const [search, setSearch] = useState("");
   const [expandedParents, setExpandedParents] = useState<Record<string, boolean>>({
     food_beverage: true,
@@ -36,6 +38,10 @@ export default function CategoryPickerModal({
     receivable: true,
     claimable: true,
   });
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const relevantCategories = CATEGORIES_TREE.filter((c) => c.type === type);
 
@@ -56,7 +62,9 @@ export default function CategoryPickerModal({
   const matchesSearch = (text: string) =>
     text.toLowerCase().includes(search.toLowerCase());
 
-  return (
+  if (!mounted || typeof document === "undefined") return null;
+
+  return createPortal(
     <AnimatePresence>
       {isOpen && (
         <motion.div
@@ -64,13 +72,14 @@ export default function CategoryPickerModal({
           animate={{ x: 0, opacity: 1 }}
           exit={{ x: "100%", opacity: 0.8 }}
           transition={{ type: "spring", damping: 28, stiffness: 320 }}
-          className="fixed inset-0 z-[90] bg-[#0e1014] text-white flex flex-col"
+          className="fixed inset-0 z-[90] bg-[#0e1014] text-white flex flex-col pt-safe"
         >
           {/* Top Bar */}
           <div className="flex items-center gap-3 px-4 py-3.5 border-b border-white/8 bg-[#14161b]">
             <button
+              type="button"
               onClick={onClose}
-              className="w-9 h-9 rounded-full bg-white/5 flex items-center justify-center hover:bg-white/10 transition-colors"
+              className="w-9 h-9 rounded-full bg-white/5 flex items-center justify-center hover:bg-white/10 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-5 h-5 text-slate-300" />
             </button>
@@ -209,6 +218,7 @@ export default function CategoryPickerModal({
           </div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }
