@@ -21,26 +21,29 @@ import {
 import type { BudgetPeriodType } from "@/lib/budgetUtils";
 import { getDaysBetween } from "@/lib/budgetUtils";
 import { getCache, setCache, CACHE_KEYS, CACHE_TTL } from "@/lib/clientCache";
+import { useLanguage } from "@/context/LanguageContext";
 import { useToast } from "@/components/ui/Toast";
 import PageLoading from "@/components/ui/PageLoading";
 import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
 import CurrencyDropdown from "@/components/admin/savings/CurrencyDropdown";
 import { CustomKeypadDrawer, formatKeypadDisplay, safeEvaluateMath } from "@/components/admin/CustomKeypad";
 import type {
+  SafetyFloorMode,
   SavingsPlanApiResponse,
   WalletOption,
 } from "@/components/admin/savings/SavingsPlanTypes";
 
-const PERIOD_OPTIONS: Array<{ value: BudgetPeriodType; label: string }> = [
-  { value: "WEEK", label: "Weekly" },
-  { value: "MONTH", label: "Monthly" },
-  { value: "QUARTER", label: "Quarterly" },
-  { value: "YEAR", label: "Yearly" },
-  { value: "CUSTOM", label: "Custom" },
+const PERIOD_OPTIONS: Array<{ value: BudgetPeriodType; label: string; labelId: string }> = [
+  { value: "WEEK", label: "Weekly", labelId: "Mingguan" },
+  { value: "MONTH", label: "Monthly", labelId: "Bulanan" },
+  { value: "QUARTER", label: "Quarterly", labelId: "Kuartalan" },
+  { value: "YEAR", label: "Yearly", labelId: "Tahunan" },
+  { value: "CUSTOM", label: "Custom", labelId: "Kustom" },
 ];
 
 export default function EditSavingsPlanPage() {
   const router = useRouter();
+  const { language, tr } = useLanguage();
   const { toast } = useToast();
 
   const [loading, setLoading] = useState(true);
@@ -60,7 +63,7 @@ export default function EditSavingsPlanPage() {
   const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [endDate, setEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [minimumBalanceThreshold, setMinimumBalanceThreshold] = useState("0");
-  const [preventBelowExpectedBalance, setPreventBelowExpectedBalance] = useState(false);
+  const [safetyFloorMode, setSafetyFloorMode] = useState<SafetyFloorMode>("WARN");
   const [includedWalletIds, setIncludedWalletIds] = useState<string[]>([]);
 
   const [keypadField, setKeypadField] = useState<"TARGET" | "MIN_BALANCE" | null>(null);
@@ -95,13 +98,16 @@ export default function EditSavingsPlanPage() {
         setMinimumBalanceThreshold(
           String((plan.minimumBalanceThreshold ?? 0) + (plan.surplusTriggerThreshold ?? 0))
         );
-        setPreventBelowExpectedBalance(Boolean(plan.settings?.preventBelowExpectedBalance));
+        setSafetyFloorMode(
+          plan.settings?.safetyFloorMode ||
+            (plan.settings?.preventBelowExpectedBalance ? "CONFIRM" : "WARN")
+        );
         setIncludedWalletIds(plan.includedWalletIds || []);
         setLoading(false);
       })
       .catch(() => {
         if (!ignore) {
-          setError("Failed to load Savings Plan.");
+          setError(tr("Failed to load Savings Plan.", "Gagal memuat Rencana Tabungan."));
           setLoading(false);
         }
       });
@@ -121,7 +127,7 @@ export default function EditSavingsPlanPage() {
     return () => {
       ignore = true;
     };
-  }, []);
+  }, [tr]);
 
   const toggleWallet = (id: string) => {
     setIncludedWalletIds((prev) =>
@@ -154,15 +160,15 @@ export default function EditSavingsPlanPage() {
     const parsedMinBalance = Number(minimumBalanceThreshold || 0);
 
     if (!Number.isFinite(parsedTarget) || parsedTarget <= 0) {
-      setError("Target savings goal must be greater than 0.");
+      setError(tr("Target savings goal must be greater than 0.", "Target tabungan harus lebih besar dari 0."));
       return;
     }
     if (!Number.isFinite(parsedMinBalance) || parsedMinBalance < 0) {
-      setError("Minimum balance threshold cannot be negative.");
+      setError(tr("Minimum balance threshold cannot be negative.", "Batas saldo minimum tidak boleh negatif."));
       return;
     }
     if (periodType === "CUSTOM" && (!startDate || !endDate || startDate > endDate)) {
-      setError("Please select a valid custom date range.");
+      setError(tr("Please select a valid custom date range.", "Silakan pilih rentang tanggal kustom yang valid."));
       return;
     }
 
@@ -182,20 +188,21 @@ export default function EditSavingsPlanPage() {
           minimumBalanceThreshold: parsedMinBalance,
           surplusTriggerThreshold: 0,
           settings: {
-            preventBelowExpectedBalance,
+            safetyFloorMode,
+            preventBelowExpectedBalance: safetyFloorMode === "CONFIRM",
           },
           includedWalletIds,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Failed to save Savings Plan.");
+        setError(data.error || tr("Failed to save Savings Plan.", "Gagal menyimpan Rencana Tabungan."));
         return;
       }
-      toast("Savings Plan updated", "success");
+      toast(tr("Savings Plan updated", "Rencana Tabungan diperbarui"), "success");
       router.push("/account/savings-plan");
     } catch {
-      setError("Network error while saving Savings Plan.");
+      setError(tr("Network error while saving Savings Plan.", "Kesalahan jaringan saat menyimpan Rencana Tabungan."));
     } finally {
       setSubmitting(false);
     }
@@ -217,24 +224,26 @@ export default function EditSavingsPlanPage() {
           <Link
             href="/account/savings-plan"
             className="w-9 h-9 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 hover:text-white transition-colors"
-            title="Back to Savings Plan"
+            title={tr("Back to Savings Plan", "Kembali ke Rencana Tabungan")}
           >
             <ArrowLeft className="w-5 h-5" />
           </Link>
-          <h1 className="text-white text-base font-bold tracking-tight">Configure Savings Plan</h1>
+          <h1 className="text-white text-base font-bold tracking-tight">
+            {tr("Configure Savings Plan", "Konfigurasi Rencana Tabungan")}
+          </h1>
           <div className="w-9" />
         </div>
 
         <div className="money-card p-6 bg-[#141519] border border-white/8 rounded-3xl text-center space-y-3">
           <p className="text-sm text-slate-300 font-medium">
-            No active Savings Plan found yet.
+            {tr("No active Savings Plan found yet.", "Belum ada Rencana Tabungan aktif.")}
           </p>
           <Link
             href="/account/savings-plan"
             className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-white text-xs font-bold shadow-lg"
             style={{ background: "var(--color-primary-gradient)" }}
           >
-            Set Up Savings Plan
+            {tr("Set Up Savings Plan", "Buat Rencana Tabungan")}
           </Link>
         </div>
       </div>
@@ -251,16 +260,16 @@ export default function EditSavingsPlanPage() {
         <Link
           href="/account/savings-plan"
           className="w-9 h-9 rounded-full bg-white/6 hover:bg-white/12 flex items-center justify-center text-slate-300 hover:text-white transition-colors"
-          title="Back to Savings Plan"
+          title={tr("Back to Savings Plan", "Kembali ke Rencana Tabungan")}
         >
           <ArrowLeft className="w-5 h-5" />
         </Link>
         <div className="text-center">
           <h1 className="text-white text-base font-bold tracking-tight">
-            Configure Savings Plan
+            {tr("Configure Savings Plan", "Konfigurasi Rencana Tabungan")}
           </h1>
           <p className="text-[11px] text-slate-400">
-            Set goal, period &amp; trigger threshold
+            {tr("Set goal, period & trigger threshold", "Atur target, periode & batas pemicu")}
           </p>
         </div>
         <div className="w-9" />
@@ -280,13 +289,13 @@ export default function EditSavingsPlanPage() {
         {/* Plan Name */}
         <div>
           <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-            Plan Name
+            {tr("Plan Name", "Nama Rencana")}
           </label>
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Monthly Savings Plan"
+            placeholder={tr("e.g. Monthly Savings Plan", "mis. Rencana Tabungan Bulanan")}
             maxLength={80}
             className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm focus:outline-none focus:border-[var(--color-primary)]"
           />
@@ -297,7 +306,7 @@ export default function EditSavingsPlanPage() {
           <div className="col-span-2">
             <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300 mb-1.5">
               <Target className="w-3.5 h-3.5 text-[var(--color-primary-light)]" />
-              <span>Target Goal ({displayCode})</span>
+              <span>{tr(`Target Goal (${displayCode})`, `Target Tabungan (${displayCode})`)}</span>
             </label>
             <button
               type="button"
@@ -313,7 +322,7 @@ export default function EditSavingsPlanPage() {
 
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Currency
+              {tr("Currency", "Mata Uang")}
             </label>
             <CurrencyDropdown value={currency} onChange={setCurrency} />
           </div>
@@ -323,7 +332,7 @@ export default function EditSavingsPlanPage() {
         <div>
           <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300 mb-1.5">
             <Calendar className="w-3.5 h-3.5 text-[var(--color-primary-light)]" />
-            <span>Evaluation Period</span>
+            <span>{tr("Evaluation Period", "Periode Evaluasi")}</span>
           </label>
           <div className="grid grid-cols-3 gap-2">
             {PERIOD_OPTIONS.map((opt) => {
@@ -348,7 +357,7 @@ export default function EditSavingsPlanPage() {
                       : undefined
                   }
                 >
-                  {opt.label}
+                  {language === "id" ? opt.labelId : opt.label}
                 </button>
               );
             })}
@@ -360,7 +369,7 @@ export default function EditSavingsPlanPage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Start Date
+                  {tr("Start Date", "Tanggal Mulai")}
                 </label>
                 <input
                   type="date"
@@ -371,7 +380,7 @@ export default function EditSavingsPlanPage() {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  End Date
+                  {tr("End Date", "Tanggal Selesai")}
                 </label>
                 <input
                   type="date"
@@ -383,9 +392,18 @@ export default function EditSavingsPlanPage() {
             </div>
             {startDate && endDate && startDate <= endDate && (
               <p className="text-[11px] text-[var(--color-primary-light)] font-medium">
-                This plan will repeat every{" "}
-                <strong>{getDaysBetween(startDate, endDate)}</strong>{" "}
-                {getDaysBetween(startDate, endDate) === 1 ? "day" : "days"}.
+                {language === "id" ? (
+                  <>
+                    Rencana ini akan berulang setiap{" "}
+                    <strong>{getDaysBetween(startDate, endDate)}</strong> hari.
+                  </>
+                ) : (
+                  <>
+                    This plan will repeat every{" "}
+                    <strong>{getDaysBetween(startDate, endDate)}</strong>{" "}
+                    {getDaysBetween(startDate, endDate) === 1 ? "day" : "days"}.
+                  </>
+                )}
               </p>
             )}
           </div>
@@ -395,7 +413,7 @@ export default function EditSavingsPlanPage() {
         <div>
           <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300 mb-1.5">
             <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
-            <span>Minimum Balance Threshold ({displayCode})</span>
+            <span>{tr(`Minimum Balance Threshold (${displayCode})`, `Batas Saldo Minimum (${displayCode})`)}</span>
           </label>
           <button
             type="button"
@@ -408,43 +426,86 @@ export default function EditSavingsPlanPage() {
             </span>
           </button>
           <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
-            Scoped wallet balance above this threshold counts toward your savings and allocations.
+            {tr(
+              "Scoped wallet balance above this threshold counts toward your savings and allocations.",
+              "Saldo dompet terpilih di atas batas ini akan dihitung ke dalam tabungan dan alokasi Anda."
+            )}
           </p>
         </div>
 
         {/* Savings Plan Settings */}
         <div className="pt-2 border-t border-white/8 space-y-2.5">
-          <p className="text-xs font-bold text-white">Savings Plan Settings</p>
-          <button
-            type="button"
-            onClick={() => setPreventBelowExpectedBalance((prev) => !prev)}
-            className={`w-full p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex items-start justify-between gap-3 ${
-              preventBelowExpectedBalance
-                ? "bg-emerald-500/12 border-emerald-500/35"
-                : "bg-white/4 border-white/10 hover:bg-white/6"
-            }`}
-          >
-            <div className="space-y-0.5 min-w-0">
-              <p className="text-xs font-bold text-white">
-                Protect Threshold + Claimed Savings
-              </p>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                Block creating or editing transactions that would drop your scoped balance below
-                Threshold + Claimed Savings.
-              </p>
-            </div>
-            <div
-              className={`w-10 h-6 rounded-full p-0.5 transition-colors shrink-0 mt-0.5 ${
-                preventBelowExpectedBalance ? "bg-emerald-500" : "bg-white/15"
-              }`}
-            >
-              <div
-                className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                  preventBelowExpectedBalance ? "translate-x-4" : "translate-x-0"
-                }`}
-              />
-            </div>
-          </button>
+          <div>
+            <p className="text-xs font-bold text-white">{tr("Safety Floor Alert", "Peringatan Batas Aman")}</p>
+            <p className="text-[11px] text-slate-400 leading-relaxed mt-0.5">
+              {tr(
+                "Choose what happens when a transaction drops your scoped balance below Safety Floor + Claimables. Real spending is never dead-end blocked.",
+                "Pilih tindakan saat transaksi menurunkan saldo terpilih Anda di bawah Batas Aman + Klaim. Pengeluaran nyata tidak pernah diblokir."
+              )}
+            </p>
+          </div>
+          <div className="space-y-2">
+            {(
+              [
+                {
+                  value: "WARN" as SafetyFloorMode,
+                  label: tr("Warn (Recommended)", "Peringatan (Disarankan)"),
+                  desc: tr(
+                    "Always saves the transaction and shows a calm warning notice.",
+                    "Selalu menyimpan transaksi dan menampilkan pemberitahuan peringatan."
+                  ),
+                },
+                {
+                  value: "CONFIRM" as SafetyFloorMode,
+                  label: tr("Confirm Before Saving", "Konfirmasi Sebelum Menyimpan"),
+                  desc: tr(
+                    "Asks “Save anyway?” so you pause first without blocking real logs.",
+                    "Menanyakan “Tetap simpan?” agar Anda meninjau dulu tanpa memblokir catatan."
+                  ),
+                },
+                {
+                  value: "OFF" as SafetyFloorMode,
+                  label: tr("Off", "Nonaktif"),
+                  desc: tr(
+                    "Track transactions silently with no safety floor alerts.",
+                    "Catat transaksi secara diam-diam tanpa peringatan batas aman."
+                  ),
+                },
+              ]
+            ).map((opt) => {
+              const active = safetyFloorMode === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setSafetyFloorMode(opt.value)}
+                  className={`w-full p-3 rounded-2xl border text-left transition-all cursor-pointer flex items-start justify-between gap-3 ${
+                    active
+                      ? opt.value === "CONFIRM"
+                        ? "bg-amber-500/12 border-amber-500/40"
+                        : "bg-emerald-500/12 border-emerald-500/35"
+                      : "bg-white/4 border-white/10 hover:bg-white/6"
+                  }`}
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-xs font-bold text-white">{opt.label}</p>
+                    <p className="text-[11px] text-slate-400 leading-relaxed">{opt.desc}</p>
+                  </div>
+                  <span
+                    className={`w-4 h-4 rounded-full border-2 shrink-0 mt-0.5 flex items-center justify-center ${
+                      active
+                        ? opt.value === "CONFIRM"
+                          ? "border-amber-400 bg-amber-400"
+                          : "border-emerald-400 bg-emerald-400"
+                        : "border-white/25"
+                    }`}
+                  >
+                    {active && <span className="w-1.5 h-1.5 rounded-full bg-[#141519]" />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Included Wallets */}
@@ -453,7 +514,7 @@ export default function EditSavingsPlanPage() {
             <div className="flex items-center justify-between mb-1.5">
               <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
                 <WalletIcon className="w-3.5 h-3.5 text-[var(--color-primary-light)]" />
-                <span>Included Wallets</span>
+                <span>{tr("Included Wallets", "Dompet Terpilih")}</span>
               </label>
               {includedWalletIds.length > 0 && (
                 <button
@@ -461,7 +522,7 @@ export default function EditSavingsPlanPage() {
                   onClick={() => setIncludedWalletIds([])}
                   className="text-[11px] font-semibold text-[var(--color-primary-light)] cursor-pointer"
                 >
-                  Use All Wallets
+                  {tr("Use All Wallets", "Gunakan Semua Dompet")}
                 </button>
               )}
             </div>
@@ -507,8 +568,11 @@ export default function EditSavingsPlanPage() {
             </div>
             <p className="text-[11px] text-slate-500 mt-1">
               {includedWalletIds.length === 0
-                ? "All wallets are currently included."
-                : `${includedWalletIds.length} wallet${includedWalletIds.length === 1 ? "" : "s"} selected.`}
+                ? tr("All wallets are currently included.", "Semua dompet saat ini disertakan.")
+                : tr(
+                    `${includedWalletIds.length} wallet${includedWalletIds.length === 1 ? "" : "s"} selected.`,
+                    `${includedWalletIds.length} dompet dipilih.`
+                  )}
             </p>
           </div>
         )}
@@ -518,7 +582,7 @@ export default function EditSavingsPlanPage() {
             href="/account/savings-plan"
             className="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-sm font-semibold transition-colors text-center"
           >
-            Cancel
+            {tr("Cancel", "Batal")}
           </Link>
           <button
             type="submit"
@@ -527,7 +591,7 @@ export default function EditSavingsPlanPage() {
             style={{ background: "var(--color-primary-gradient)" }}
           >
             <Save className="w-4 h-4" />
-            <span>{submitting ? "Saving..." : "Save Plan"}</span>
+            <span>{submitting ? tr("Saving...", "Menyimpan...") : tr("Save Plan", "Simpan Rencana")}</span>
           </button>
         </div>
       </form>
@@ -536,7 +600,11 @@ export default function EditSavingsPlanPage() {
       <CustomKeypadDrawer
         isOpen={Boolean(keypadField)}
         onClose={() => setKeypadField(null)}
-        title={keypadField === "TARGET" ? "Target Savings Goal" : "Minimum Balance Threshold"}
+        title={
+          keypadField === "TARGET"
+            ? tr("Target Savings Goal", "Target Tabungan")
+            : tr("Minimum Balance Threshold", "Batas Saldo Minimum")
+        }
         currencyCode={displayCode}
         displayValue={formatKeypadDisplay(keypadValue)}
         value={keypadValue}
@@ -553,7 +621,7 @@ export default function EditSavingsPlanPage() {
               onClick={commitKeypad}
               className="w-full py-3.5 rounded-full bg-[#26282f] hover:bg-[#32353e] active:bg-[#1f2026] text-white font-bold text-sm tracking-wide transition-all shadow-md text-center cursor-pointer"
             >
-              Done
+              {tr("Done", "Selesai")}
             </button>
           </div>
         }

@@ -15,6 +15,7 @@ import {
 } from "@/lib/budgetServer";
 import HomeDashboard from "@/components/admin/HomeDashboard";
 import { normalizePermissions } from "@/lib/walletPermissions";
+import { computeTotalBalanceHistory } from "@/lib/balanceHistory";
 
 export default async function AdminHomePage() {
   const session = await auth();
@@ -133,56 +134,9 @@ export default async function AdminHomePage() {
     ...new Set(wallets.flatMap((w) => (w.sharedWith || []).map((m) => m.email.toLowerCase()))),
   ];
 
-  // Run secondary lookups + optional wider budget expenses in parallel
-  const [budgetExpenses, otherOwners, memberUsers] = await Promise.all([
-    needsExtraBudgetWindow
-      ? Transaction.find({
-          userId: userObjectId,
-          type: "EXPENSE",
-          date: { $gte: budgetWindowStart, $lte: budgetWindowEnd },
-        })
-          .select(txSelect)
-          .lean()
-      : Promise.resolve(currentMonthTransactions.filter((tx) => tx.type === "EXPENSE")),
-    otherOwnerIds.length > 0
-      ? (User.find({ _id: { $in: otherOwnerIds } })
-          .select("_id email name image profileColor")
-          .lean() as Promise<Array<{ _id: unknown; email: string; name: string; image?: string; profileColor?: string }>>)
-      : Promise.resolve([]),
-    allMemberEmails.length > 0
-      ? (User.find({ email: { $in: allMemberEmails } })
-          .select("email name image profileColor")
-          .lean() as Promise<Array<{ email: string; name: string; image?: string; profileColor?: string }>>)
-      : Promise.resolve([]),
-  ]);
-
-  const ownerMap = new Map<string, { email: string; name: string; image: string; profileColor: string }>([
-    [
-      userId,
-      {
-        email: user.email,
-        name: user.name,
-        image: user.image || "",
-        profileColor: user.profileColor || "",
-      },
-    ],
-    ...otherOwners.map((o) => [
-      String(o._id),
-      {
-        email: o.email,
-        name: o.name,
-        image: o.image || "",
-        profileColor: o.profileColor || "",
-      },
-    ] as const),
-  ]);
-
-  const memberNameMap = new Map(memberUsers.map((u) => [u.email.toLowerCase(), u.name]));
-  const memberUserMap = new Map(memberUsers.map((u) => [u.email.toLowerCase(), u]));
-
   const userDefaultWalletIdStr = user.defaultWalletId ? String(user.defaultWalletId) : null;
 
-  // Resolve per-user wallet preferences and collect excluded wallet IDs
+  // Resolve per-user wallet preferences early so balance history can run in parallel with secondary lookups
   const resolvedWallets = wallets.map((w) => {
     const wIdStr = String((w as { _id: unknown })._id);
     const isOwner = String(w.userId) === userId;
@@ -235,7 +189,8 @@ export default async function AdminHomePage() {
     });
   }
 
-  // Wallets excluded from the user's global totals
+  // Wallets included vs excluded from the user's global totals
+  const includedWallets = resolvedWallets.filter((w) => !w.excludeFromTotal);
   const excludedWalletIds = new Set(
     resolvedWallets
       .filter((w) => w.excludeFromTotal)
@@ -244,12 +199,81 @@ export default async function AdminHomePage() {
 
   // Convert wallets to global currency for the top total balance (skip excluded)
   let totalBalanceConverted = 0;
-  for (const w of resolvedWallets) {
-    if (w.excludeFromTotal) continue;
+  for (const w of includedWallets) {
     const wBalance = w.balance ?? 0;
     const wCurrency = w.currency ?? "IDR";
     totalBalanceConverted += convertCurrency(wBalance, wCurrency, globalCurrency, rates);
   }
+
+  // Run secondary lookups + optional wider budget expenses + balance history in parallel
+  const [budgetExpenses, otherOwners, memberUsers, totalBalanceHistory] = await Promise.all([
+    needsExtraBudgetWindow
+      ? Transaction.find({
+          userId: userObjectId,
+          type: "EXPENSE",
+          date: { $gte: budgetWindowStart, $lte: budgetWindowEnd },
+        })
+          .select(txSelect)
+          .lean()
+      : Promise.resolve(currentMonthTransactions.filter((tx) => tx.type === "EXPENSE")),
+    otherOwnerIds.length > 0
+      ? (User.find({ _id: { $in: otherOwnerIds } })
+          .select("_id email name image profileColor")
+          .lean() as Promise<Array<{ _id: unknown; email: string; name: string; image?: string; profileColor?: string }>>)
+      : Promise.resolve([]),
+    allMemberEmails.length > 0
+      ? (User.find({ email: { $in: allMemberEmails } })
+          .select("email name image profileColor")
+          .lean() as Promise<Array<{ email: string; name: string; image?: string; profileColor?: string }>>)
+      : Promise.resolve([]),
+    computeTotalBalanceHistory({
+      userId: userObjectId,
+      includedWallets: includedWallets.map((w) => ({
+        _id: String((w as { _id: unknown })._id),
+        balance: w.balance,
+        currency: w.currency,
+        createdAt: (w as { createdAt?: Date | string }).createdAt,
+      })),
+      excludedWalletCount: excludedWalletIds.size,
+      rates,
+      globalCurrency,
+      now,
+    }).catch((err) => {
+      console.error("computeTotalBalanceHistory error:", err);
+      return {
+        points: [],
+        earliestAt: null,
+        startingBalance: totalBalanceConverted,
+        currentBalance: totalBalanceConverted,
+        includedWalletCount: includedWallets.length,
+        excludedWalletCount: excludedWalletIds.size,
+      };
+    }),
+  ]);
+
+  const ownerMap = new Map<string, { email: string; name: string; image: string; profileColor: string }>([
+    [
+      userId,
+      {
+        email: user.email,
+        name: user.name,
+        image: user.image || "",
+        profileColor: user.profileColor || "",
+      },
+    ],
+    ...otherOwners.map((o) => [
+      String(o._id),
+      {
+        email: o.email,
+        name: o.name,
+        image: o.image || "",
+        profileColor: o.profileColor || "",
+      },
+    ] as const),
+  ]);
+
+  const memberNameMap = new Map(memberUsers.map((u) => [u.email.toLowerCase(), u.name]));
+  const memberUserMap = new Map(memberUsers.map((u) => [u.email.toLowerCase(), u]));
 
   // Filter transactions for dashboard display: exclude transactions belonging to excluded wallets
   const visibleRecentTransactions = recentTransactions
@@ -409,6 +433,7 @@ export default async function AdminHomePage() {
       }))}
       budgets={budgetList}
       totalBalanceConverted={totalBalanceConverted}
+      totalBalanceHistory={totalBalanceHistory}
       totalIncomeConverted={totalIncomeConverted}
       totalExpenseConverted={totalExpenseConverted}
       monthYear={monthYear}

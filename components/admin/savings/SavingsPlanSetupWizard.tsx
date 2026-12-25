@@ -33,9 +33,10 @@ import {
   type SavingsAllocationInput,
 } from "@/lib/savingsPlanUtils";
 import WalletTypeIcon from "@/components/ui/WalletTypeIcon";
+import { useLanguage } from "@/context/LanguageContext";
 import CurrencyDropdown from "./CurrencyDropdown";
 import { CustomKeypadDrawer, formatKeypadDisplay, safeEvaluateMath } from "@/components/admin/CustomKeypad";
-import type { WalletOption } from "./SavingsPlanTypes";
+import type { SafetyFloorMode, WalletOption } from "./SavingsPlanTypes";
 
 interface SavingsPlanSetupWizardProps {
   wallets: WalletOption[];
@@ -55,12 +56,12 @@ type KeypadTarget =
   | { kind: "ALLOC_PCT"; clientId: string }
   | null;
 
-const PERIOD_OPTIONS: Array<{ value: BudgetPeriodType; label: string }> = [
-  { value: "WEEK", label: "Weekly" },
-  { value: "MONTH", label: "Monthly" },
-  { value: "QUARTER", label: "Quarterly" },
-  { value: "YEAR", label: "Yearly" },
-  { value: "CUSTOM", label: "Custom" },
+const PERIOD_OPTIONS: Array<{ value: BudgetPeriodType; label: string; labelId: string }> = [
+  { value: "WEEK", label: "Weekly", labelId: "Mingguan" },
+  { value: "MONTH", label: "Monthly", labelId: "Bulanan" },
+  { value: "QUARTER", label: "Quarterly", labelId: "Kuartalan" },
+  { value: "YEAR", label: "Yearly", labelId: "Tahunan" },
+  { value: "CUSTOM", label: "Custom", labelId: "Kustom" },
 ];
 
 export default function SavingsPlanSetupWizard({
@@ -68,6 +69,7 @@ export default function SavingsPlanSetupWizard({
   defaultCurrency = "TWD",
   onCreated,
 }: SavingsPlanSetupWizardProps) {
+  const { language, tr } = useLanguage();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
 
   // Step 1: Wallets Included
@@ -86,7 +88,7 @@ export default function SavingsPlanSetupWizard({
 
   // Step 3: Minimum Balance Threshold & Settings
   const [minimumBalanceThreshold, setMinimumBalanceThreshold] = useState("0");
-  const [preventBelowExpectedBalance, setPreventBelowExpectedBalance] = useState(false);
+  const [safetyFloorMode, setSafetyFloorMode] = useState<SafetyFloorMode>("WARN");
 
   // Step 4: Optional Allocations
   const [allocations, setAllocations] = useState<DraftAllocation[]>([]);
@@ -229,7 +231,7 @@ export default function SavingsPlanSetupWizard({
     setError(null);
     if (step === 1) {
       if (walletMode === "SELECTED" && selectedWalletIds.length === 0) {
-        setError("Select at least one wallet or choose All Wallets.");
+        setError(tr("Select at least one wallet or choose All Wallets.", "Pilih minimal satu dompet atau pilih Semua Dompet."));
         return;
       }
       setStep(2);
@@ -238,11 +240,11 @@ export default function SavingsPlanSetupWizard({
     if (step === 2) {
       const parsedTarget = Number(targetAmount);
       if (!Number.isFinite(parsedTarget) || parsedTarget <= 0) {
-        setError("Enter a valid target savings goal greater than 0.");
+        setError(tr("Enter a valid target savings goal greater than 0.", "Masukkan target tabungan yang valid lebih dari 0."));
         return;
       }
       if (periodType === "CUSTOM" && (!startDate || !endDate || startDate > endDate)) {
-        setError("Please select a valid custom date range.");
+        setError(tr("Please select a valid custom date range.", "Silakan pilih rentang tanggal kustom yang valid."));
         return;
       }
       setStep(3);
@@ -251,7 +253,7 @@ export default function SavingsPlanSetupWizard({
     if (step === 3) {
       const parsedMinBalance = Number(minimumBalanceThreshold || 0);
       if (!Number.isFinite(parsedMinBalance) || parsedMinBalance < 0) {
-        setError("Minimum balance threshold cannot be negative.");
+        setError(tr("Minimum balance threshold cannot be negative.", "Batas saldo minimum tidak boleh negatif."));
         return;
       }
       setStep(4);
@@ -265,17 +267,23 @@ export default function SavingsPlanSetupWizard({
       for (let i = 0; i < allocations.length; i++) {
         const a = allocations[i];
         if (!a.name.trim()) {
-          setError(`Allocation #${i + 1} needs a name.`);
+          setError(tr(`Allocation #${i + 1} needs a name.`, `Alokasi #${i + 1} harus memiliki nama.`));
           return;
         }
         if (!Number.isFinite(Number(a.targetAmount)) || Number(a.targetAmount) <= 0) {
-          setError(`"${a.name}" needs a target goal greater than 0.`);
+          setError(
+            tr(
+              `"${a.name}" needs a target goal greater than 0.`,
+              `"${a.name}" harus memiliki target lebih dari 0.`
+            )
+          );
           return;
         }
       }
       if (!rankValidation.valid) {
         setError(
-          rankValidation.errors[0]?.message || "Shared-rank percentages must sum to 100%."
+          rankValidation.errors[0]?.message ||
+            tr("Shared-rank percentages must sum to 100%.", "Persentase peringkat bersama harus berjumlah 100%.")
         );
         return;
       }
@@ -298,7 +306,8 @@ export default function SavingsPlanSetupWizard({
           minimumBalanceThreshold: Number(minimumBalanceThreshold || 0),
           surplusTriggerThreshold: 0,
           settings: {
-            preventBelowExpectedBalance,
+            safetyFloorMode,
+            preventBelowExpectedBalance: safetyFloorMode === "CONFIRM",
           },
           allocations: skipAllocations
             ? []
@@ -313,32 +322,32 @@ export default function SavingsPlanSetupWizard({
       });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error || "Failed to create Savings Plan.");
+        setError(json.error || tr("Failed to create Savings Plan.", "Gagal membuat Rencana Tabungan."));
         return;
       }
       onCreated();
     } catch {
-      setError("Network error while creating Savings Plan.");
+      setError(tr("Network error while creating Savings Plan.", "Kesalahan jaringan saat membuat Rencana Tabungan."));
     } finally {
       setSubmitting(false);
     }
   };
 
   const STEP_LABELS = [
-    { num: 1, title: "Wallets" },
-    { num: 2, title: "Goal & Time" },
-    { num: 3, title: "Gate & Settings" },
-    { num: 4, title: "Allocations" },
+    { num: 1, title: tr("Wallets", "Dompet") },
+    { num: 2, title: tr("Goal & Time", "Target & Waktu") },
+    { num: 3, title: tr("Gate & Settings", "Batas & Pengaturan") },
+    { num: 4, title: tr("Allocations", "Alokasi") },
   ] as const;
 
   const keypadTitle =
     keypadTarget?.kind === "TARGET"
-      ? "Target Savings Goal"
+      ? tr("Target Savings Goal", "Target Tabungan")
       : keypadTarget?.kind === "MIN_BALANCE"
-      ? "Minimum Balance Gate"
+      ? tr("Minimum Balance Gate", "Batas Saldo Minimum")
       : keypadTarget?.kind === "ALLOC_PCT"
-      ? "Split Percentage (%)"
-      : "Allocation Target";
+      ? tr("Split Percentage (%)", "Persentase Pembagian (%)")
+      : tr("Allocation Target", "Target Alokasi");
 
   return (
     <div className="w-full space-y-4 animate-fade-in">
@@ -356,9 +365,9 @@ export default function SavingsPlanSetupWizard({
             <PiggyBank className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-white font-bold text-base">Start Your Savings Plan</h2>
+            <h2 className="text-white font-bold text-base">{tr("Start Your Savings Plan", "Mulai Rencana Tabungan Anda")}</h2>
             <p className="text-xs text-slate-400">
-              Choose wallets, time range, surplus gate &amp; optional goals
+              {tr("Choose wallets, time range, surplus gate & optional goals", "Pilih dompet, rentang waktu, batas surplus & target opsional")}
             </p>
           </div>
         </div>
@@ -406,11 +415,13 @@ export default function SavingsPlanSetupWizard({
           <div className="space-y-4">
             <div className="flex items-center gap-2">
               <WalletIcon className="w-4 h-4 text-[var(--color-primary-light)]" />
-              <h3 className="text-white font-bold text-sm">Which wallets should be included?</h3>
+              <h3 className="text-white font-bold text-sm">{tr("Which wallets should be included?", "Dompet mana yang ingin disertakan?")}</h3>
             </div>
             <p className="text-xs text-slate-400">
-              Only income, expenses, and budgets from the included wallets will count toward your
-              period surplus.
+              {tr(
+                "Only income, expenses, and budgets from the included wallets will count toward your period surplus.",
+                "Hanya pemasukan, pengeluaran, dan anggaran dari dompet yang disertakan yang dihitung ke dalam surplus periode Anda."
+              )}
             </p>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -423,8 +434,8 @@ export default function SavingsPlanSetupWizard({
                     : "border-white/10 bg-white/4 text-slate-400 hover:text-white"
                 }`}
               >
-                <p className="text-xs font-bold">All Wallets</p>
-                <p className="text-[11px] opacity-80 mt-0.5">Track everything</p>
+                <p className="text-xs font-bold">{tr("All Wallets", "Semua Dompet")}</p>
+                <p className="text-[11px] opacity-80 mt-0.5">{tr("Track everything", "Pantau semuanya")}</p>
               </button>
 
               <button
@@ -436,8 +447,8 @@ export default function SavingsPlanSetupWizard({
                     : "border-white/10 bg-white/4 text-slate-400 hover:text-white"
                 }`}
               >
-                <p className="text-xs font-bold">Specific Wallets</p>
-                <p className="text-[11px] opacity-80 mt-0.5">Choose manually</p>
+                <p className="text-xs font-bold">{tr("Specific Wallets", "Dompet Tertentu")}</p>
+                <p className="text-[11px] opacity-80 mt-0.5">{tr("Choose manually", "Pilih manual")}</p>
               </button>
             </div>
 
@@ -445,7 +456,7 @@ export default function SavingsPlanSetupWizard({
               <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                 {wallets.length === 0 ? (
                   <p className="text-xs text-slate-400 text-center py-4">
-                    No wallets found yet. You can still use All Wallets.
+                    {tr("No wallets found yet. You can still use All Wallets.", "Belum ada dompet. Anda tetap bisa menggunakan Semua Dompet.")}
                   </p>
                 ) : (
                   wallets.map((w) => {
@@ -503,18 +514,18 @@ export default function SavingsPlanSetupWizard({
           <div className="space-y-4">
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-[var(--color-primary-light)]" />
-              <h3 className="text-white font-bold text-sm">Set Time Range &amp; Target Goal</h3>
+              <h3 className="text-white font-bold text-sm">{tr("Set Time Range & Target Goal", "Atur Rentang Waktu & Target Tabungan")}</h3>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Plan Name
+                {tr("Plan Name", "Nama Rencana")}
               </label>
               <input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Monthly Savings Plan"
+                placeholder={tr("e.g. Monthly Savings Plan", "mis. Rencana Tabungan Bulanan")}
                 maxLength={80}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm focus:outline-none focus:border-[var(--color-primary)]"
               />
@@ -523,7 +534,7 @@ export default function SavingsPlanSetupWizard({
             <div className="grid grid-cols-3 gap-2.5">
               <div className="col-span-2">
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Target Goal ({displayCode})
+                  {tr(`Target Goal (${displayCode})`, `Target Tabungan (${displayCode})`)}
                 </label>
                 <button
                   type="button"
@@ -539,7 +550,7 @@ export default function SavingsPlanSetupWizard({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Currency
+                  {tr("Currency", "Mata Uang")}
                 </label>
                 <CurrencyDropdown value={currency} onChange={setCurrency} />
               </div>
@@ -547,7 +558,7 @@ export default function SavingsPlanSetupWizard({
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Evaluation Period
+                {tr("Evaluation Period", "Periode Evaluasi")}
               </label>
               <div className="grid grid-cols-3 gap-2">
                 {PERIOD_OPTIONS.map((opt) => {
@@ -572,7 +583,7 @@ export default function SavingsPlanSetupWizard({
                           : undefined
                       }
                     >
-                      {opt.label}
+                      {language === "id" ? opt.labelId : opt.label}
                     </button>
                   );
                 })}
@@ -584,7 +595,7 @@ export default function SavingsPlanSetupWizard({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                      Start Date
+                      {tr("Start Date", "Tanggal Mulai")}
                     </label>
                     <input
                       type="date"
@@ -595,7 +606,7 @@ export default function SavingsPlanSetupWizard({
                   </div>
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                      End Date
+                      {tr("End Date", "Tanggal Selesai")}
                     </label>
                     <input
                       type="date"
@@ -607,9 +618,18 @@ export default function SavingsPlanSetupWizard({
                 </div>
                 {startDate && endDate && startDate <= endDate && (
                   <p className="text-[11px] text-[var(--color-primary-light)] font-medium">
-                    This plan will repeat every{" "}
-                    <strong>{getDaysBetween(startDate, endDate)}</strong>{" "}
-                    {getDaysBetween(startDate, endDate) === 1 ? "day" : "days"}.
+                    {language === "id" ? (
+                      <>
+                        Rencana ini akan berulang setiap{" "}
+                        <strong>{getDaysBetween(startDate, endDate)}</strong> hari.
+                      </>
+                    ) : (
+                      <>
+                        This plan will repeat every{" "}
+                        <strong>{getDaysBetween(startDate, endDate)}</strong>{" "}
+                        {getDaysBetween(startDate, endDate) === 1 ? "day" : "days"}.
+                      </>
+                    )}
                   </p>
                 )}
               </div>
@@ -622,16 +642,18 @@ export default function SavingsPlanSetupWizard({
           <div className="space-y-4">
             <div className="flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-amber-400" />
-              <h3 className="text-white font-bold text-sm">Minimum Balance Gate &amp; Settings</h3>
+              <h3 className="text-white font-bold text-sm">{tr("Minimum Balance Gate & Settings", "Batas Saldo Minimum & Pengaturan")}</h3>
             </div>
 
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-300 block">
-                Minimum Balance Threshold ({displayCode})
+                {tr(`Minimum Balance Threshold (${displayCode})`, `Batas Saldo Minimum (${displayCode})`)}
               </label>
               <p className="text-[11px] text-slate-400 leading-relaxed">
-                Your scoped wallet balance above this threshold counts toward your savings and
-                allocations.
+                {tr(
+                  "Your scoped wallet balance above this threshold counts toward your savings and allocations.",
+                  "Saldo dompet terpilih di atas batas ini akan dihitung ke dalam tabungan dan alokasi Anda."
+                )}
               </p>
               <button
                 type="button"
@@ -647,37 +669,77 @@ export default function SavingsPlanSetupWizard({
 
             {/* Savings Plan Settings Section */}
             <div className="pt-2 border-t border-white/8 space-y-2.5">
-              <p className="text-xs font-bold text-white">Savings Plan Settings</p>
-              <button
-                type="button"
-                onClick={() => setPreventBelowExpectedBalance((prev) => !prev)}
-                className={`w-full p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex items-start justify-between gap-3 ${
-                  preventBelowExpectedBalance
-                    ? "bg-emerald-500/12 border-emerald-500/35"
-                    : "bg-white/4 border-white/10 hover:bg-white/6"
-                }`}
-              >
-                <div className="space-y-0.5 min-w-0">
-                  <p className="text-xs font-bold text-white">
-                    Protect Threshold + Claimed Savings
-                  </p>
-                  <p className="text-[11px] text-slate-400 leading-relaxed">
-                    Prevent creating or editing transactions that would drop your scoped balance
-                    below Threshold + Claimed Savings.
-                  </p>
-                </div>
-                <div
-                  className={`w-10 h-6 rounded-full p-0.5 transition-colors shrink-0 mt-0.5 ${
-                    preventBelowExpectedBalance ? "bg-emerald-500" : "bg-white/15"
-                  }`}
-                >
-                  <div
-                    className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                      preventBelowExpectedBalance ? "translate-x-4" : "translate-x-0"
-                    }`}
-                  />
-                </div>
-              </button>
+              <div>
+                <p className="text-xs font-bold text-white">{tr("Safety Floor Alert", "Peringatan Batas Aman")}</p>
+                <p className="text-[11px] text-slate-400 leading-relaxed mt-0.5">
+                  {tr(
+                    "Choose what happens when a transaction drops your scoped balance below Safety Floor + Claimables. Real spending is never dead-end blocked.",
+                    "Pilih tindakan saat transaksi menurunkan saldo terpilih Anda di bawah Batas Aman + Klaim. Pengeluaran nyata tidak pernah diblokir."
+                  )}
+                </p>
+              </div>
+              <div className="space-y-2">
+                {(
+                  [
+                    {
+                      value: "WARN" as SafetyFloorMode,
+                      label: tr("Warn (Recommended)", "Peringatan (Disarankan)"),
+                      desc: tr(
+                        "Always saves the transaction and shows a calm warning notice.",
+                        "Selalu menyimpan transaksi dan menampilkan pemberitahuan peringatan."
+                      ),
+                    },
+                    {
+                      value: "CONFIRM" as SafetyFloorMode,
+                      label: tr("Confirm Before Saving", "Konfirmasi Sebelum Menyimpan"),
+                      desc: tr(
+                        "Asks “Save anyway?” so you pause first without blocking real logs.",
+                        "Menanyakan “Tetap simpan?” agar Anda meninjau dulu tanpa memblokir catatan."
+                      ),
+                    },
+                    {
+                      value: "OFF" as SafetyFloorMode,
+                      label: tr("Off", "Nonaktif"),
+                      desc: tr(
+                        "Track transactions silently with no safety floor alerts.",
+                        "Catat transaksi secara diam-diam tanpa peringatan batas aman."
+                      ),
+                    },
+                  ]
+                ).map((opt) => {
+                  const active = safetyFloorMode === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setSafetyFloorMode(opt.value)}
+                      className={`w-full p-3 rounded-2xl border text-left transition-all cursor-pointer flex items-start justify-between gap-3 ${
+                        active
+                          ? opt.value === "CONFIRM"
+                            ? "bg-amber-500/12 border-amber-500/40"
+                            : "bg-emerald-500/12 border-emerald-500/35"
+                          : "bg-white/4 border-white/10 hover:bg-white/6"
+                      }`}
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="text-xs font-bold text-white">{opt.label}</p>
+                        <p className="text-[11px] text-slate-400 leading-relaxed">{opt.desc}</p>
+                      </div>
+                      <span
+                        className={`w-4 h-4 rounded-full border-2 shrink-0 mt-0.5 flex items-center justify-center ${
+                          active
+                            ? opt.value === "CONFIRM"
+                              ? "border-amber-400 bg-amber-400"
+                              : "border-emerald-400 bg-emerald-400"
+                            : "border-white/25"
+                        }`}
+                      >
+                        {active && <span className="w-1.5 h-1.5 rounded-full bg-[#141519]" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
@@ -688,7 +750,7 @@ export default function SavingsPlanSetupWizard({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-[var(--color-primary-light)]" />
-                <h3 className="text-white font-bold text-sm">Allocations (Optional)</h3>
+                <h3 className="text-white font-bold text-sm">{tr("Allocations (Optional)", "Alokasi (Opsional)")}</h3>
               </div>
               <button
                 type="button"
@@ -696,20 +758,25 @@ export default function SavingsPlanSetupWizard({
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/8 hover:bg-white/14 text-white text-xs font-semibold cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>New Priority Tier</span>
+                <span>{tr("New Priority Tier", "Tingkat Prioritas Baru")}</span>
               </button>
             </div>
 
             <p className="text-xs text-slate-400">
-              Priority #1 fills first. Add multiple goals to the same priority tier to split funds
-              by percentage, or skip for now.
+              {tr(
+                "Priority #1 fills first. Add multiple goals to the same priority tier to split funds by percentage, or skip for now.",
+                "Prioritas #1 terisi lebih dulu. Tambahkan beberapa target pada tingkat yang sama untuk membagi dana berdasarkan persentase, atau lewati dulu."
+              )}
             </p>
 
             {allocations.length === 0 ? (
               <div className="p-4 rounded-2xl bg-white/4 border border-white/8 text-center space-y-2">
                 <Sparkles className="w-6 h-6 text-slate-400 mx-auto" />
                 <p className="text-xs text-slate-400">
-                  No allocations added yet. You can skip and configure them anytime.
+                  {tr(
+                    "No allocations added yet. You can skip and configure them anytime.",
+                    "Belum ada alokasi ditambahkan. Anda bisa melewatinya dan mengaturnya kapan saja."
+                  )}
                 </p>
               </div>
             ) : (
@@ -728,7 +795,7 @@ export default function SavingsPlanSetupWizard({
                             color: "var(--color-primary-light)",
                           }}
                         >
-                          Priority #{group.rank}
+                          {tr(`Priority #${group.rank}`, `Prioritas #${group.rank}`)}
                         </span>
                         {group.isShared && (
                           <span
@@ -736,7 +803,7 @@ export default function SavingsPlanSetupWizard({
                               group.isValid ? "text-emerald-400" : "text-amber-300"
                             }`}
                           >
-                            {group.sum}% {group.isValid ? "✓" : "(Need 100%)"}
+                            {group.sum}% {group.isValid ? "✓" : tr("(Need 100%)", "(Harus 100%)")}
                           </span>
                         )}
                       </div>
@@ -749,7 +816,7 @@ export default function SavingsPlanSetupWizard({
                             className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 text-white text-[10px] font-semibold cursor-pointer"
                           >
                             <SplitSquareHorizontal className="w-3 h-3" />
-                            Split Evenly
+                            {tr("Split Evenly", "Bagi Rata")}
                           </button>
                         )}
                         <button
@@ -758,7 +825,7 @@ export default function SavingsPlanSetupWizard({
                           className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/8 hover:bg-white/14 text-slate-200 text-[10px] font-semibold cursor-pointer"
                         >
                           <Plus className="w-3 h-3" />
-                          Share Rank
+                          {tr("Share Rank", "Bagikan Peringkat")}
                         </button>
                       </div>
                     </div>
@@ -779,7 +846,7 @@ export default function SavingsPlanSetupWizard({
                                 )
                               )
                             }
-                            placeholder="Goal name (e.g. Emergency Fund)"
+                            placeholder={tr("Goal name (e.g. Emergency Fund)", "Nama target (mis. Dana Darurat)")}
                             className="flex-1 px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-white text-xs"
                           />
                           <button
@@ -787,7 +854,7 @@ export default function SavingsPlanSetupWizard({
                             onClick={() => moveItemToRank(a.clientId, group.rank - 1)}
                             disabled={group.rank <= 1}
                             className="p-1.5 rounded-lg bg-white/5 text-slate-300 disabled:opacity-30 cursor-pointer"
-                            title="Move to higher priority"
+                            title={tr("Move to higher priority", "Pindah ke prioritas lebih tinggi")}
                           >
                             <ArrowUp className="w-3 h-3" />
                           </button>
@@ -795,7 +862,7 @@ export default function SavingsPlanSetupWizard({
                             type="button"
                             onClick={() => moveItemToRank(a.clientId, group.rank + 1)}
                             className="p-1.5 rounded-lg bg-white/5 text-slate-300 cursor-pointer"
-                            title="Move to lower priority"
+                            title={tr("Move to lower priority", "Pindah ke prioritas lebih rendah")}
                           >
                             <ArrowDown className="w-3 h-3" />
                           </button>
@@ -803,7 +870,7 @@ export default function SavingsPlanSetupWizard({
                             type="button"
                             onClick={() => removeDraftItem(a.clientId)}
                             className="p-1.5 rounded-lg bg-red-500/10 text-red-400 cursor-pointer"
-                            title="Remove"
+                            title={tr("Remove", "Hapus")}
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
@@ -837,12 +904,12 @@ export default function SavingsPlanSetupWizard({
                               }
                               className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs cursor-pointer"
                             >
-                              <span className="text-slate-400">Split</span>
+                              <span className="text-slate-400">{tr("Split", "Porsi")}</span>
                               <span className="text-white font-bold">{a.percentage}%</span>
                             </button>
                           ) : (
                             <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/4 border border-white/6 text-xs text-slate-400">
-                              <span>Split</span>
+                              <span>{tr("Split", "Porsi")}</span>
                               <span className="font-bold">100%</span>
                             </div>
                           )}
@@ -868,7 +935,7 @@ export default function SavingsPlanSetupWizard({
               className="px-4 py-2.5 rounded-xl bg-white/6 hover:bg-white/10 text-slate-300 text-xs font-semibold flex items-center gap-1 cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
-              <span>Back</span>
+              <span>{tr("Back", "Kembali")}</span>
             </button>
           )}
 
@@ -879,7 +946,7 @@ export default function SavingsPlanSetupWizard({
               className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
               style={{ background: "var(--color-primary-gradient)" }}
             >
-              <span>Continue</span>
+              <span>{tr("Continue", "Lanjutkan")}</span>
               <ChevronRight className="w-4 h-4" />
             </button>
           ) : allocations.length === 0 ? (
@@ -890,7 +957,7 @@ export default function SavingsPlanSetupWizard({
               className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold shadow-lg cursor-pointer disabled:opacity-50"
               style={{ background: "var(--color-primary-gradient)" }}
             >
-              {submitting ? "Creating..." : "Skip & Start Plan"}
+              {submitting ? tr("Creating...", "Membuat...") : tr("Skip & Start Plan", "Lewati & Mulai Rencana")}
             </button>
           ) : (
             <button
@@ -900,7 +967,7 @@ export default function SavingsPlanSetupWizard({
               className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold shadow-lg cursor-pointer disabled:opacity-45"
               style={{ background: "var(--color-primary-gradient)" }}
             >
-              {submitting ? "Creating..." : "Start Savings Plan"}
+              {submitting ? tr("Creating...", "Membuat...") : tr("Start Savings Plan", "Mulai Rencana Tabungan")}
             </button>
           )}
         </div>
@@ -927,7 +994,7 @@ export default function SavingsPlanSetupWizard({
               onClick={commitKeypad}
               className="w-full py-3.5 rounded-full bg-[#26282f] hover:bg-[#32353e] active:bg-[#1f2026] text-white font-bold text-sm tracking-wide transition-all shadow-md text-center cursor-pointer"
             >
-              Done
+              {tr("Done", "Selesai")}
             </button>
           </div>
         }

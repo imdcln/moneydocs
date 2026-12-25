@@ -23,6 +23,7 @@ import {
   useCallback,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   X,
   ChevronRight,
@@ -51,8 +52,10 @@ export interface BudgetOnboardingTourProps {
   isOpen: boolean;
   onClose: () => void;
   onComplete?: () => void;
+  onStepChange?: (stepIndex: number, step: SpotlightStep) => void;
   steps?: SpotlightStep[];
   padding?: number;
+  ariaLabel?: string;
 }
 
 interface SpotlightRect {
@@ -154,12 +157,15 @@ export default function BudgetOnboardingTour({
   isOpen,
   onClose,
   onComplete,
+  onStepChange,
   steps,
   padding = 10,
+  ariaLabel = "Interactive budget onboarding tour",
 }: BudgetOnboardingTourProps) {
   const { currentColor } = useTheme();
   const { language, tr } = useLanguage();
   const resolvedSteps = steps ?? (language === "id" ? BUDGET_TOUR_STEPS_ID : BUDGET_TOUR_STEPS);
+  const [mounted, setMounted] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const [rect, setRect] = useState<SpotlightRect | null>(null);
   const [tooltipPos, setTooltipPos] = useState<TooltipPos>({
@@ -171,6 +177,16 @@ export default function BudgetOnboardingTour({
   const [measured, setMeasured] = useState(false);
 
   const tooltipRef = useRef<HTMLDivElement>(null);
+  const hudRef = useRef<HTMLDivElement>(null);
+  const onStepChangeRef = useRef(onStepChange);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    onStepChangeRef.current = onStepChange;
+  }, [onStepChange]);
 
   const step = resolvedSteps[currentStep];
   const isLast = currentStep === resolvedSteps.length - 1;
@@ -228,7 +244,10 @@ export default function BudgetOnboardingTour({
     }
 
     // ── Tooltip placement math ──────────────────────────────────────────────
-    // Ensure card stays above the bottom navigation bar (accounting for FAB button protrusion)
+    // Keep tooltip clear of both top Skip HUD and bottom nav bar (accounting for FAB protrusion)
+    const hudBottom = hudRef.current?.getBoundingClientRect().bottom || 52;
+    const minTop = Math.max(64, hudBottom + 12);
+
     const bottomNavEl = document.querySelector("nav.fixed.bottom-0") || document.getElementById("bottom-nav");
     let bottomNavClearance = 84;
     if (bottomNavEl) {
@@ -240,26 +259,51 @@ export default function BudgetOnboardingTour({
     const maxBottom = vh - bottomNavClearance;
 
     const cardHeight = tooltipRef.current?.offsetHeight || TOOLTIP_HEIGHT_ESTIMATE;
+    const rawSrTop = sr.top;
+    const rawSrBottom = Math.min(maxBottom, sr.top + sr.height);
+    const visibleTargetHeight = Math.max(0, rawSrBottom - rawSrTop);
 
-    // Cap spotlight height if element is unusually tall, so it doesn't crowd out the bottom card space
-    const maxSpotlightHeight = Math.max(100, maxBottom - sr.top - cardHeight - CARD_GAP - 8);
-    if (sr.height > maxSpotlightHeight) {
-      sr.height = maxSpotlightHeight;
+    const spaceBelow = maxBottom - (sr.top + sr.height) - CARD_GAP;
+    const spaceAbove = rawSrTop - minTop - CARD_GAP;
+
+    let placement: "top" | "bottom";
+    if (step.preferredPlacement === "top" && spaceAbove >= cardHeight) {
+      placement = "top";
+    } else if (spaceBelow >= cardHeight) {
+      placement = "bottom";
+    } else if (spaceAbove >= cardHeight) {
+      placement = "top";
+    } else {
+      placement = spaceAbove > spaceBelow ? "top" : "bottom";
+    }
+
+    let top: number;
+    if (placement === "top") {
+      // Place card cleanly above the spotlight with arrow pointing down toward it
+      top = Math.max(minTop, rawSrTop - CARD_GAP - cardHeight);
+      const cardBottomWithGap = top + cardHeight + CARD_GAP;
+
+      if (cardBottomWithGap > sr.top) {
+        // Target is tall or close to top HUD — start spotlight just below the card so they never overlap
+        const adjustedTop = Math.min(cardBottomWithGap, Math.max(rawSrTop, maxBottom - 80));
+        sr.top = adjustedTop;
+        sr.height = Math.max(60, rawSrBottom - adjustedTop);
+      } else {
+        // Keep full visible target height (no artificial 100px clipping)
+        sr.height = Math.max(Math.min(sr.height, visibleTargetHeight), Math.min(sr.height, maxBottom - sr.top));
+      }
+    } else {
+      // Cap spotlight height if element is unusually tall, so the card below never overlaps it
+      const maxSpotlightHeight = Math.max(100, maxBottom - sr.top - cardHeight - CARD_GAP - 8);
+      if (sr.height > maxSpotlightHeight) {
+        sr.height = maxSpotlightHeight;
+      }
+
+      const maxTop = Math.max(minTop, maxBottom - cardHeight);
+      top = Math.max(minTop, Math.min(sr.top + sr.height + CARD_GAP, maxTop));
     }
 
     setRect(sr);
-
-    // ── Tooltip placement: Always place BELOW spotlight area to never collide with top Skip button ──
-    const placement: "top" | "bottom" = "bottom";
-
-    let top = sr.top + sr.height + CARD_GAP;
-
-    // Strict boundary clamping:
-    // minTop: strictly 64px down (below the top-right Skip HUD button)
-    // maxTop: maxBottom - cardHeight (strictly above the footer nav)
-    const minTop = 64;
-    const maxTop = Math.max(minTop, maxBottom - cardHeight);
-    top = Math.max(minTop, Math.min(top, maxTop));
 
     // Horizontal: center on spotlight, strictly clamped to viewport bounds
     let left = sr.left + sr.width / 2 - cardWidth / 2;
@@ -319,9 +363,11 @@ export default function BudgetOnboardingTour({
   useEffect(() => {
     if (!isOpen || !step) return;
     setMeasured(false); // reset opacity while re-measuring (no visual flash)
+    onStepChangeRef.current?.(currentStep, step);
 
-    const el = document.getElementById(step.targetId);
-    if (el) {
+    const scrollToTarget = () => {
+      const el = document.getElementById(step.targetId);
+      if (!el) return false;
       const rect = el.getBoundingClientRect();
       const topHudOffset = 70; // Clearance below the top Skip button HUD
       // Scroll element so its top is positioned below the top HUD,
@@ -329,12 +375,21 @@ export default function BudgetOnboardingTour({
       const elementAbsoluteTop = window.scrollY + rect.top;
       const targetScrollY = Math.max(0, elementAbsoluteTop - topHudOffset);
       window.scrollTo({ top: targetScrollY, behavior: "smooth" });
-    }
+      return true;
+    };
+
+    const scrolledImmediately = scrollToTarget();
+    const retryScrollTimer = scrolledImmediately
+      ? undefined
+      : setTimeout(() => {
+          scrollToTarget();
+        }, 80);
 
     // Fast measurement then settled measurement once smooth scroll completes
     const t1 = setTimeout(measure, 150);
-    const t2 = setTimeout(measure, 380);
+    const t2 = setTimeout(measure, 420);
     return () => {
+      if (retryScrollTimer) clearTimeout(retryScrollTimer);
       clearTimeout(t1);
       clearTimeout(t2);
     };
@@ -407,15 +462,15 @@ export default function BudgetOnboardingTour({
 
   // ── Render Guard ──────────────────────────────────────────────────────────
 
-  if (!isOpen) return null;
+  if (!isOpen || !mounted || typeof document === "undefined") return null;
 
   // ── Guideline Mode (Spotlight & Tooltip) ───────────────────────────────────
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Interactive budget onboarding tour"
+      aria-label={ariaLabel}
       className="fixed inset-0 z-[70] overflow-hidden select-none cursor-pointer touch-none overscroll-none"
       onClick={handleBackdrop}
     >
@@ -449,6 +504,7 @@ export default function BudgetOnboardingTour({
 
       {/* ── HUD: top-right controls ──────────────────────────────────────── */}
       <div
+        ref={hudRef}
         className="fixed top-[calc(0.75rem+env(safe-area-inset-top,0px))] right-3 sm:top-[calc(1rem+env(safe-area-inset-top,0px))] sm:right-4 z-[73] flex items-center gap-2.5"
         onClick={(e) => e.stopPropagation()}
       >
@@ -619,7 +675,8 @@ export default function BudgetOnboardingTour({
           />
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

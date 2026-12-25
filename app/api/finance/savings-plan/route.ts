@@ -19,7 +19,7 @@ import {
   type SavingsAllocationInput,
   type SavingsTriggerMode,
 } from "@/lib/savingsPlanUtils";
-import { computeTotalScopedBalance } from "@/lib/savingsDrawdown";
+import { computeTotalScopedBalance, resolveSafetyFloorMode, type SafetyFloorMode } from "@/lib/savingsDrawdown";
 
 async function getAuthenticatedUser() {
   const session = await auth();
@@ -114,6 +114,7 @@ export async function computeSavingsPlanState(
         totalScopedBalance,
         claimedSavingsTotal: claimedTotalForArchive,
         minimumBalanceThreshold: planDoc.minimumBalanceThreshold ?? 0,
+        manualSavingsOffset: planDoc.manualSavingsOffset ?? 0,
         surplusTriggerThreshold: planDoc.surplusTriggerThreshold ?? 0,
         targetAmount: planDoc.targetAmount || 5000,
         currency: planCurrencyInit,
@@ -213,10 +214,15 @@ export async function computeSavingsPlanState(
     triggerMode: "MINIMUM_BALANCE" as SavingsTriggerMode,
     minimumBalanceThreshold: planDoc.minimumBalanceThreshold ?? 0,
     surplusTriggerThreshold: planDoc.surplusTriggerThreshold ?? 0,
+    manualSavingsOffset: planDoc.manualSavingsOffset ?? 0,
     lockedSavings: planDoc.lockedSavings ?? 0,
-    settings: {
-      preventBelowExpectedBalance: Boolean(planDoc.settings?.preventBelowExpectedBalance),
-    },
+    settings: (() => {
+      const safetyFloorMode = resolveSafetyFloorMode(planDoc.settings);
+      return {
+        safetyFloorMode,
+        preventBelowExpectedBalance: safetyFloorMode === "CONFIRM",
+      };
+    })(),
     includedWalletIds: includedWalletObjectIds.map((id) => String(id)),
     allocations: (planDoc.allocations || []).map((a, idx) => ({
       _id: String(a._id),
@@ -277,6 +283,23 @@ export async function computeSavingsPlanState(
       walletCurrency: t.walletCurrency,
       note: t.note,
       transferredAt: new Date(t.transferredAt).toISOString(),
+    })),
+    spendRecords: (planDoc.spendRecords || []).slice(0, 50).map((r) => ({
+      _id: String(r._id),
+      allocationId: r.allocationId ? String(r.allocationId) : undefined,
+      allocationName: r.allocationName,
+      claimableId: r.claimableId ? String(r.claimableId) : undefined,
+      amount: r.amount,
+      convertedWalletAmount: r.convertedWalletAmount,
+      walletId: String(r.walletId),
+      walletName: r.walletName,
+      walletCurrency: r.walletCurrency,
+      transactionId: r.transactionId ? String(r.transactionId) : undefined,
+      category: r.category || "other_expense",
+      subCategory: r.subCategory,
+      note: r.note,
+      spentAt: new Date(r.spentAt).toISOString(),
+      revertedAt: r.revertedAt ? new Date(r.revertedAt).toISOString() : undefined,
     })),
     activityLogs: (planDoc.activityLogs || []).slice(0, 30).map((log) => ({
       _id: String(log._id),
@@ -441,6 +464,7 @@ export async function computeSavingsPlanState(
     totalScopedBalance,
     claimedSavingsTotal,
     minimumBalanceThreshold: plan.minimumBalanceThreshold,
+    manualSavingsOffset: plan.manualSavingsOffset,
     targetAmount: plan.targetAmount,
     surplusTriggerThreshold: plan.surplusTriggerThreshold,
     currency: planCurrency,
@@ -524,7 +548,16 @@ export async function PUT(req: NextRequest) {
       body.surplusTriggerThreshold !== undefined && body.surplusTriggerThreshold !== null
         ? Number(body.surplusTriggerThreshold)
         : 0;
-    const preventBelowExpectedBalance = Boolean(body.settings?.preventBelowExpectedBalance);
+    const rawFloorMode = body.settings?.safetyFloorMode;
+    const safetyFloorMode: SafetyFloorMode =
+      rawFloorMode === "OFF" || rawFloorMode === "WARN" || rawFloorMode === "CONFIRM"
+        ? rawFloorMode
+        : body.settings?.preventBelowExpectedBalance === true
+        ? "CONFIRM"
+        : body.settings?.preventBelowExpectedBalance === false
+        ? "OFF"
+        : "WARN";
+    const preventBelowExpectedBalance = safetyFloorMode === "CONFIRM";
     const currency = typeof body.currency === "string" && body.currency.trim() ? body.currency.trim().toUpperCase() : "TWD";
     const validPeriods: BudgetPeriodType[] = ["WEEK", "MONTH", "QUARTER", "YEAR", "CUSTOM"];
     const periodType: BudgetPeriodType = validPeriods.includes(body.periodType)
@@ -660,6 +693,7 @@ export async function PUT(req: NextRequest) {
           minimumBalanceThreshold,
           surplusTriggerThreshold,
           "settings.preventBelowExpectedBalance": preventBelowExpectedBalance,
+          "settings.safetyFloorMode": safetyFloorMode,
           includedWalletIds,
           ...(initialAllocations !== undefined ? { allocations: initialAllocations } : {}),
         },
@@ -721,32 +755,36 @@ export async function PATCH(req: NextRequest) {
 
     // Update Savings Plan settings
     if (body.settings && typeof body.settings === "object") {
-      if (typeof body.settings.preventBelowExpectedBalance === "boolean") {
+      const rawMode = body.settings.safetyFloorMode;
+      const hasValidMode = rawMode === "OFF" || rawMode === "WARN" || rawMode === "CONFIRM";
+      if (hasValidMode || typeof body.settings.preventBelowExpectedBalance === "boolean") {
+        const nextMode: SafetyFloorMode = hasValidMode
+          ? rawMode
+          : body.settings.preventBelowExpectedBalance
+          ? "CONFIRM"
+          : "OFF";
         planDoc.settings = {
           ...(planDoc.settings || {}),
-          preventBelowExpectedBalance: body.settings.preventBelowExpectedBalance,
+          safetyFloorMode: nextMode,
+          preventBelowExpectedBalance: nextMode === "CONFIRM",
         };
         await planDoc.save();
       }
     }
 
-    // Manual Add / Remove Savings (adjusts minimum balance gate accordingly)
-    if (body.adjustSavingsMode === "ADD" || body.adjustSavingsMode === "REMOVE") {
-      const adjustAmt = roundVal(Number(body.adjustSavingsAmount));
-      if (!Number.isFinite(adjustAmt) || adjustAmt <= 0) {
-        return NextResponse.json(
-          { error: "Please enter a valid positive amount." },
-          { status: 400 }
-        );
-      }
-
+    // Manual Savings Override (adjusts manualSavingsOffset without altering the normal minimum balance floor)
+    if (
+      body.adjustSavingsMode === "ADD" ||
+      body.adjustSavingsMode === "REMOVE" ||
+      body.adjustSavingsMode === "RESET"
+    ) {
       const totalScoped = await computeTotalScopedBalance(
         user._id,
         user.email,
         planDoc.includedWalletIds || [],
         planCurrency
       );
-      const oldGate = roundVal(
+      const normalGate = roundVal(
         (planDoc.minimumBalanceThreshold || 0) + (planDoc.surplusTriggerThreshold || 0)
       );
       const claimedTotal = roundVal(
@@ -755,56 +793,89 @@ export async function PATCH(req: NextRequest) {
           0
         )
       );
-      const currentActiveSavings = roundVal(Math.max(0, totalScoped - oldGate - claimedTotal));
+      const floatingCash = roundVal(Math.max(0, totalScoped - claimedTotal));
+      const normalAvailable = roundVal(Math.max(0, floatingCash - normalGate));
+      const oldOffset = roundVal(Number(planDoc.manualSavingsOffset) || 0);
+      const oldActiveSavings = roundVal(
+        Math.min(floatingCash, Math.max(0, normalAvailable + oldOffset))
+      );
 
-      if (body.adjustSavingsMode === "ADD") {
-        if (adjustAmt > totalScoped || adjustAmt > oldGate) {
-          return NextResponse.json(
-            {
-              error: `Cannot add ${adjustAmt.toLocaleString()} ${displayCode} — it would exceed your existing scoped balance (${totalScoped.toLocaleString()} ${displayCode}).`,
-            },
-            { status: 400 }
-          );
-        }
-        const newGate = roundVal(Math.max(0, oldGate - adjustAmt));
-        planDoc.minimumBalanceThreshold = newGate;
-        planDoc.surplusTriggerThreshold = 0;
-        gateChangedNotice = `Added ${adjustAmt.toLocaleString()} ${displayCode} to savings. Your minimum balance gate changed from ${oldGate.toLocaleString()} to ${newGate.toLocaleString()} ${displayCode}.`;
+      if (body.adjustSavingsMode === "RESET") {
+        planDoc.manualSavingsOffset = 0;
+        gateChangedNotice = `Savings override reset to Auto. Your normal safety floor (${normalGate.toLocaleString()} ${displayCode}) is active.`;
         planDoc.activityLogs.unshift({
           _id: new mongoose.Types.ObjectId(),
           type: "MANUAL_SAVINGS_ADJUST",
-          title: "Manual savings added",
+          title: "Savings override reset",
           message: gateChangedNotice,
-          amount: adjustAmt,
-          previousAmount: oldGate,
-          newAmount: newGate,
+          previousAmount: oldOffset,
+          newAmount: 0,
           createdAt: new Date(),
         });
         await planDoc.save();
       } else {
-        if (adjustAmt > currentActiveSavings) {
+        const adjustAmt = roundVal(Number(body.adjustSavingsAmount));
+        if (!Number.isFinite(adjustAmt) || adjustAmt <= 0) {
           return NextResponse.json(
-            {
-              error: `Cannot remove ${adjustAmt.toLocaleString()} ${displayCode} — it exceeds your existing active savings (${currentActiveSavings.toLocaleString()} ${displayCode}).`,
-            },
+            { error: "Please enter a valid positive amount." },
             { status: 400 }
           );
         }
-        const newGate = roundVal(oldGate + adjustAmt);
-        planDoc.minimumBalanceThreshold = newGate;
-        planDoc.surplusTriggerThreshold = 0;
-        gateChangedNotice = `Removed ${adjustAmt.toLocaleString()} ${displayCode} from savings. Your minimum balance gate changed from ${oldGate.toLocaleString()} to ${newGate.toLocaleString()} ${displayCode}.`;
-        planDoc.activityLogs.unshift({
-          _id: new mongoose.Types.ObjectId(),
-          type: "MANUAL_SAVINGS_ADJUST",
-          title: "Manual savings removed",
-          message: gateChangedNotice,
-          amount: adjustAmt,
-          previousAmount: oldGate,
-          newAmount: newGate,
-          createdAt: new Date(),
-        });
-        await planDoc.save();
+
+        if (body.adjustSavingsMode === "ADD") {
+          const maxAddable = roundVal(Math.max(0, floatingCash - oldActiveSavings));
+          if (adjustAmt > maxAddable + 1e-6) {
+            return NextResponse.json(
+              {
+                error: `Cannot add ${adjustAmt.toLocaleString()} ${displayCode} — only ${maxAddable.toLocaleString()} ${displayCode} of unallocated wallet cash is available.`,
+              },
+              { status: 400 }
+            );
+          }
+          const newOffset = roundVal(oldOffset + adjustAmt);
+          const newActive = roundVal(Math.min(floatingCash, Math.max(0, normalAvailable + newOffset)));
+          const bufferLeft = roundVal(Math.max(0, floatingCash - newActive));
+          const dipAmount = roundVal(Math.max(0, normalGate - bufferLeft));
+          planDoc.manualSavingsOffset = newOffset;
+          gateChangedNotice =
+            dipAmount > 0
+              ? `Boosted savings by +${adjustAmt.toLocaleString()} ${displayCode} (safety floor untouched at ${normalGate.toLocaleString()} ${displayCode}; buffer is ${dipAmount.toLocaleString()} ${displayCode} below normal).`
+              : `Boosted savings by +${adjustAmt.toLocaleString()} ${displayCode}.`;
+          planDoc.activityLogs.unshift({
+            _id: new mongoose.Types.ObjectId(),
+            type: "MANUAL_SAVINGS_ADJUST",
+            title: "Manual savings boost",
+            message: gateChangedNotice,
+            amount: adjustAmt,
+            previousAmount: oldOffset,
+            newAmount: newOffset,
+            createdAt: new Date(),
+          });
+          await planDoc.save();
+        } else {
+          if (adjustAmt > oldActiveSavings + 1e-6) {
+            return NextResponse.json(
+              {
+                error: `Cannot hold back ${adjustAmt.toLocaleString()} ${displayCode} — it exceeds your current active savings (${oldActiveSavings.toLocaleString()} ${displayCode}).`,
+              },
+              { status: 400 }
+            );
+          }
+          const newOffset = roundVal(oldOffset - adjustAmt);
+          planDoc.manualSavingsOffset = newOffset;
+          gateChangedNotice = `Held back ${adjustAmt.toLocaleString()} ${displayCode} from active savings (safety floor stays ${normalGate.toLocaleString()} ${displayCode}).`;
+          planDoc.activityLogs.unshift({
+            _id: new mongoose.Types.ObjectId(),
+            type: "MANUAL_SAVINGS_ADJUST",
+            title: "Manual savings held back",
+            message: gateChangedNotice,
+            amount: adjustAmt,
+            previousAmount: oldOffset,
+            newAmount: newOffset,
+            createdAt: new Date(),
+          });
+          await planDoc.save();
+        }
       }
     }
 
@@ -873,7 +944,7 @@ export async function PATCH(req: NextRequest) {
       await planDoc.save();
     }
 
-    // Spend / Redeem from a Claimable allocation
+    // Spend / Redeem from a Claimable allocation (wallet required & flagged)
     if (body.spendClaimableId && mongoose.Types.ObjectId.isValid(String(body.spendClaimableId))) {
       const targetId = String(body.spendClaimableId);
       const spendAmt = roundVal(Number(body.spendAmount));
@@ -889,44 +960,123 @@ export async function PATCH(req: NextRequest) {
         );
       }
 
-      if (body.walletId && mongoose.Types.ObjectId.isValid(String(body.walletId))) {
-        const wallet = await Wallet.findOne({ _id: body.walletId, userId: user._id });
-        if (wallet) {
-          const rates = await getExchangeRates("IDR");
-          const walletCurrency = wallet.currency || "IDR";
-          const convertedWalletAmount =
-            planCurrency === walletCurrency
-              ? spendAmt
-              : convertCurrency(spendAmt, planCurrency, walletCurrency, rates);
-          await Wallet.findByIdAndUpdate(wallet._id, {
-            $inc: { balance: -convertedWalletAmount },
-          });
-          await Transaction.create({
-            userId: user._id,
-            type: "EXPENSE",
-            title: `${item.name} (Claimed Savings)`,
-            amount: convertedWalletAmount,
-            currency: walletCurrency,
-            convertedAmountIDR: convertToIDR(convertedWalletAmount, walletCurrency, rates),
-            category: "Savings",
-            subCategory: "Claimed Allocation",
-            walletId: wallet._id,
-            date: new Date(),
-            description: body.note ? String(body.note).slice(0, 200) : `Spent from claimed "${item.name}"`,
-            excludeFromReport: true,
-          });
+      if (!body.walletId || !mongoose.Types.ObjectId.isValid(String(body.walletId))) {
+        return NextResponse.json(
+          { error: "Please select a wallet from your Savings Plan to deduct from." },
+          { status: 400 }
+        );
+      }
+
+      const includedIds = (planDoc.includedWalletIds || []).map((id) => String(id));
+      if (includedIds.length > 0 && !includedIds.includes(String(body.walletId))) {
+        return NextResponse.json(
+          { error: "Selected wallet is not part of your Savings Plan scope." },
+          { status: 400 }
+        );
+      }
+
+      const wallet = await Wallet.findOne({
+        _id: body.walletId,
+        $or: [
+          { userId: user._id },
+          { sharedWith: { $elemMatch: { email: user.email.toLowerCase(), status: "ACCEPTED" } } },
+        ],
+      });
+      if (!wallet) {
+        return NextResponse.json({ error: "Selected wallet not found." }, { status: 404 });
+      }
+
+      const rates = await getExchangeRates("IDR");
+      const walletCurrency = wallet.currency || "IDR";
+      const convertedWalletAmount =
+        planCurrency === walletCurrency
+          ? spendAmt
+          : Math.round(convertCurrency(spendAmt, planCurrency, walletCurrency, rates) * 100) / 100;
+
+      const spendRecordId = new mongoose.Types.ObjectId();
+      const txCategory =
+        typeof body.category === "string" && body.category.trim()
+          ? body.category.trim()
+          : "other_expense";
+      const txSubCategory =
+        typeof body.subCategory === "string" && body.subCategory.trim()
+          ? body.subCategory.trim()
+          : undefined;
+
+      await Wallet.findByIdAndUpdate(wallet._id, {
+        $inc: { balance: -convertedWalletAmount },
+      });
+
+      const tx = await Transaction.create({
+        userId: user._id,
+        type: "EXPENSE",
+        title:
+          typeof body.note === "string" && body.note.trim()
+            ? body.note.trim().slice(0, 100)
+            : `${item.name} (From Savings)`,
+        amount: convertedWalletAmount,
+        currency: walletCurrency,
+        convertedAmountIDR: convertToIDR(convertedWalletAmount, walletCurrency, rates),
+        category: txCategory,
+        subCategory: txSubCategory,
+        walletId: wallet._id,
+        date: new Date(),
+        description:
+          typeof body.note === "string" && body.note.trim()
+            ? body.note.trim().slice(0, 200)
+            : `Spent from claimed savings goal "${item.name}"`,
+        excludeFromReport: true,
+        isFromSavingsGoal: true,
+        savingsGoalName: item.name,
+        savingsPlanSpendId: spendRecordId,
+      });
+
+      item.spentAmount = roundVal((item.spentAmount || 0) + spendAmt);
+      if (item.allocationId) {
+        const linkedAlloc = planDoc.allocations.find(
+          (a) => String(a._id) === String(item.allocationId)
+        );
+        if (linkedAlloc) {
+          linkedAlloc.spentAmount = Math.min(
+            linkedAlloc.targetAmount,
+            roundVal((linkedAlloc.spentAmount || 0) + spendAmt)
+          );
         }
       }
 
-      item.spentAmount = roundVal((item.spentAmount || 0) + spendAmt);
+      planDoc.spendRecords.unshift({
+        _id: spendRecordId,
+        allocationId: item.allocationId,
+        allocationName: item.name,
+        claimableId: item._id,
+        amount: spendAmt,
+        convertedWalletAmount,
+        walletId: wallet._id,
+        walletName: wallet.name,
+        walletCurrency,
+        transactionId: tx._id,
+        category: txCategory,
+        subCategory: txSubCategory,
+        note: typeof body.note === "string" ? body.note.trim().slice(0, 200) : undefined,
+        spentAt: new Date(),
+      });
+      if (planDoc.spendRecords.length > 100) {
+        planDoc.spendRecords = planDoc.spendRecords.slice(0, 100);
+      }
+
       planDoc.activityLogs.unshift({
         _id: new mongoose.Types.ObjectId(),
         type: "SPEND_CLAIMABLE",
-        title: "Claimable spent",
-        message: `Redeemed ${spendAmt.toLocaleString()} ${displayCode} from "${item.name}".`,
+        title: `Spent from ${item.name}`,
+        message: `Redeemed ${spendAmt.toLocaleString()} ${displayCode} from claimed "${item.name}" via ${wallet.name}.`,
         amount: spendAmt,
+        walletId: wallet._id,
+        walletName: wallet.name,
         createdAt: new Date(),
       });
+      if (planDoc.activityLogs.length > 100) {
+        planDoc.activityLogs = planDoc.activityLogs.slice(0, 100);
+      }
       await planDoc.save();
     }
 

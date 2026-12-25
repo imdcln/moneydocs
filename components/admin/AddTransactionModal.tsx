@@ -38,6 +38,7 @@ import SelectEventModal from "./SelectEventModal";
 import { CustomKeypadDrawer, safeEvaluateMath } from "./CustomKeypad";
 import { useWalletContext } from "@/hooks/useWalletContext";
 import { useToast } from "@/components/ui/Toast";
+import FormErrorBanner from "@/components/ui/FormErrorBanner";
 import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import { CalendarIcon, CustomDatePicker } from "@/components/ui/AppIcons";
 import { useLanguage } from "@/context/LanguageContext";
@@ -141,6 +142,7 @@ export default function AddTransactionModal() {
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [floorConfirmWarning, setFloorConfirmWarning] = useState<string | null>(null);
   const [amountError, setAmountError] = useState(false);
   const [categoryError, setCategoryError] = useState(false);
   const [navigatingToEvents, setNavigatingToEvents] = useState(false);
@@ -151,23 +153,46 @@ export default function AddTransactionModal() {
 
   const keyboardHeight = useKeyboardOffset();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const errorBannerRef = useRef<HTMLDivElement>(null);
+  const isValidationBannerRef = useRef(false);
+  const amountErrorRef = useRef(amountError);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (amountError) {
-      const evaluated = safeEvaluateMath(rawAmount);
-      const numericAmount = parseFloat(evaluated);
-      if (numericAmount && numericAmount > 0) {
-        setAmountError(false);
+    amountErrorRef.current = amountError;
+  }, [amountError]);
+
+  const showTopError = (msg: string, { scrollToTop = false, isFieldValidation = false } = {}) => {
+    isValidationBannerRef.current = isFieldValidation;
+    setError(msg);
+    if (scrollToTop) {
+      scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    requestAnimationFrame(() => {
+      errorBannerRef.current?.focus({ preventScroll: true });
+    });
+  };
+
+  const clearAmountErrorIfValid = (nextRaw: string) => {
+    if (!amountError) return;
+    const numericAmount = parseFloat(safeEvaluateMath(nextRaw));
+    if (numericAmount && numericAmount > 0) {
+      setAmountError(false);
+      if (!categoryError && isValidationBannerRef.current) {
+        setError("");
+        isValidationBannerRef.current = false;
       }
     }
-  }, [rawAmount, amountError]);
+  };
 
-  useEffect(() => {
-    if (categoryError && category && category.trim().length > 0) {
-      setCategoryError(false);
+  const clearCategoryErrorIfValid = (nextCat: string) => {
+    if (!categoryError || !nextCat || !nextCat.trim()) return;
+    setCategoryError(false);
+    if (!amountError && isValidationBannerRef.current) {
+      setError("");
+      isValidationBannerRef.current = false;
     }
-  }, [category, categoryError]);
+  };
 
   useEffect(() => {
     if (isOpen) {
@@ -350,6 +375,13 @@ export default function AddTransactionModal() {
         if (controller.signal.aborted || isUserManualCategoryRef.current) return;
         setCategory(cachedMatch.category);
         setSubCategory(cachedMatch.subCategory);
+        if (cachedMatch.category?.trim()) {
+          setCategoryError(false);
+          if (!amountErrorRef.current && isValidationBannerRef.current) {
+            setError("");
+            isValidationBannerRef.current = false;
+          }
+        }
         if (!isUserManualDescriptionRef.current) {
           setDescription(cachedMatch.description || "");
         }
@@ -389,6 +421,13 @@ export default function AddTransactionModal() {
         if (data?.suggestion) {
           setCategory(data.suggestion.category);
           setSubCategory(data.suggestion.subCategory);
+          if (data.suggestion.category?.trim()) {
+            setCategoryError(false);
+            if (!amountErrorRef.current && isValidationBannerRef.current) {
+              setError("");
+              isValidationBannerRef.current = false;
+            }
+          }
           if (!isUserManualDescriptionRef.current) {
             setDescription(data.suggestion.description || "");
           }
@@ -432,6 +471,7 @@ export default function AddTransactionModal() {
   const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value.replace(/[^0-9.+\-*/\u00d7\u00f7]/g, "").slice(0, 16);
     setRawAmount(value);
+    clearAmountErrorIfValid(value);
   };
 
   const handleDateShift = (days: number) => {
@@ -443,7 +483,13 @@ export default function AddTransactionModal() {
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      if (file.size > 4 * 1024 * 1024) { setError(tr("Image size should be less than 4MB", "Ukuran gambar harus kurang dari 4MB")); return; }
+      if (file.size > 4 * 1024 * 1024) {
+        showTopError(tr("Image size should be less than 4MB", "Ukuran gambar harus kurang dari 4MB"));
+        e.target.value = "";
+        return;
+      }
+      setError("");
+      isValidationBannerRef.current = false;
       const reader = new FileReader();
       reader.onload = (ev) => { setReceiptUrl(ev.target?.result as string); };
       reader.readAsDataURL(file);
@@ -455,10 +501,10 @@ export default function AddTransactionModal() {
     setDescription(""); setIsUserManualDescription(false); setIsDescFocused(false);
     setSelectedDate(new Date()); setShowMoreDetails(false);
     setTags(""); setReceiptUrl(null); setDebtParty(""); setDebtDueDate("");
-    setDebtInterestRate(""); setError(""); setWalletId(""); setIsKeypadOpen(false);
+    setDebtInterestRate(""); setError(""); isValidationBannerRef.current = false; setWalletId(""); setIsKeypadOpen(false);
     setIsWalletDropdownOpen(false); setWithPeople([]); setEventId(""); setEventName(""); setEventCurrency("");
     setAutoAppliedInfo(null); setIsUserManualCategory(false); setAmountError(false); setCategoryError(false); setShowAllDescriptions(false);
-    setIsSplitMode(false); setSplitItems([]);
+    setIsSplitMode(false); setSplitItems([]); setFloorConfirmWarning(null);
   };
 
   const handleClose = () => { resetForm(); closeModal(); };
@@ -475,21 +521,22 @@ export default function AddTransactionModal() {
     }, 320);
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (confirmBelowFloor = false) => {
+    const isConfirmed = confirmBelowFloor === true;
     // ── Split mode: validate items, derive total from their sum ───────────
     if (isSplitMode) {
       const invalid = splitItems.find((i) => !i.title.trim() || !(parseFloat(i.amount) > 0) || !i.category);
       if (invalid || splitItems.length === 0) {
-        setError(tr("All items need a name, amount > 0, and a category.", "Semua item memerlukan nama, jumlah > 0, dan kategori."));
+        showTopError(tr("All items need a name, amount > 0, and a category.", "Semua item memerlukan nama, jumlah > 0, dan kategori."), { scrollToTop: true, isFieldValidation: true });
         return;
       }
       const computedTotal = splitItems.reduce((s, i) => s + (parseFloat(i.amount) || 0), 0);
       if (computedTotal <= 0) {
-        setError(tr("Total must be greater than zero.", "Total harus lebih besar dari nol."));
+        showTopError(tr("Total must be greater than zero.", "Total harus lebih besar dari nol."), { scrollToTop: true, isFieldValidation: true });
         return;
       }
 
-      setSaving(true); setError("");
+      setSaving(true); setError(""); isValidationBannerRef.current = false;
 
       const batchPayload = {
         items: splitItems.map((i) => ({
@@ -519,7 +566,7 @@ export default function AddTransactionModal() {
         });
         if (!res.ok) {
           const err = await res.json();
-          setError(err.error ?? tr("Failed to save transactions.", "Gagal menyimpan transaksi."));
+          showTopError(err.error ?? tr("Failed to save transactions.", "Gagal menyimpan transaksi."));
           setSaving(false);
           return;
         }
@@ -529,7 +576,7 @@ export default function AddTransactionModal() {
         router.refresh();
         toast(tr("Transactions added — balances & budgets updated", "Transaksi ditambahkan — saldo & anggaran diperbarui"), "success");
       } catch {
-        setError(tr("Network error. Please try again.", "Kesalahan jaringan. Silakan coba lagi."));
+        showTopError(tr("Network error. Please try again.", "Kesalahan jaringan. Silakan coba lagi."));
       } finally {
         setSaving(false);
       }
@@ -545,10 +592,17 @@ export default function AddTransactionModal() {
     if (!isAmountValid || !isCategoryValid) {
       setAmountError(!isAmountValid);
       setCategoryError(!isCategoryValid);
+      const msg =
+        !isAmountValid && !isCategoryValid
+          ? tr("Please enter an amount greater than 0 and select a category.", "Masukkan jumlah lebih dari 0 dan pilih kategori.")
+          : !isAmountValid
+          ? tr("Please enter an amount greater than 0.", "Masukkan jumlah lebih dari 0.")
+          : tr("Please select a category.", "Pilih kategori terlebih dahulu.");
+      showTopError(msg, { scrollToTop: true, isFieldValidation: true });
       return;
     }
 
-    setSaving(true); setError("");
+    setSaving(true); setError(""); isValidationBannerRef.current = false; setFloorConfirmWarning(null);
 
     const trimmedDesc = description.trim();
     const defaultTitle = getCategoryDisplayName(category, subCategory);
@@ -571,19 +625,36 @@ export default function AddTransactionModal() {
       eventName: eventName || undefined,
       eventCurrency: eventCurrency || undefined,
       withPeople: withPeople.length > 0 ? withPeople : undefined,
+      ...(isConfirmed ? { confirmBelowFloor: true } : {}),
     };
 
     try {
       const res = await fetch("/api/finance/transactions", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
       });
-      if (!res.ok) { const err = await res.json(); setError(err.error ?? tr("Failed to save transaction.", "Gagal menyimpan transaksi.")); setSaving(false); return; }
+      if (!res.ok) {
+        const err = await res.json();
+        if (res.status === 409 && err.requiresConfirm) {
+          setFloorConfirmWarning(err.error || tr("This transaction drops your balance below your Safety Floor. Save anyway?", "Transaksi ini menurunkan saldo di bawah batas aman. Tetap simpan?"));
+          setSaving(false);
+          return;
+        }
+        showTopError(err.error ?? tr("Failed to save transaction.", "Gagal menyimpan transaksi."));
+        setSaving(false);
+        return;
+      }
+      const created = await res.json().catch(() => null);
       handleClose();
       refreshWallets();
       if (typeof window !== "undefined") window.dispatchEvent(new Event("transaction-added"));
       router.refresh();
       toast(tr("Transaction added — balances & budgets updated", "Transaksi ditambahkan — saldo & anggaran diperbarui"), "success");
-    } catch { setError(tr("Network error. Please try again.", "Kesalahan jaringan. Silakan coba lagi.")); }
+      if (created?.savingsWarning) {
+        toast(created.savingsWarning, "info");
+      } else if (created?.savingsNotice) {
+        toast(created.savingsNotice, "info");
+      }
+    } catch { showTopError(tr("Network error. Please try again.", "Kesalahan jaringan. Silakan coba lagi.")); }
     finally { setSaving(false); }
   };
 
@@ -599,7 +670,7 @@ export default function AddTransactionModal() {
       setRawAmount(safeEvaluateMath(rawAmount));
     }
     setIsKeypadOpen(false);
-    handleSubmit();
+    handleSubmit(false);
   };
 
   /**
@@ -681,6 +752,9 @@ export default function AddTransactionModal() {
                         setIsUserManualDescription(false);
                         setAutoAppliedInfo(null);
                         setCategoryError(false);
+                        setAmountError(false);
+                        setError("");
+                        isValidationBannerRef.current = false;
                         if (tab !== "EXPENSE") { setIsSplitMode(false); setSplitItems([]); }
                       }}
                       className={`py-2 rounded-xl text-xs font-semibold transition-all duration-200 ${isActive ? "bg-[var(--color-primary-subtle)] text-[var(--color-primary-light)] shadow-sm border border-[var(--color-primary-border)]" : "text-slate-400 hover:text-slate-200"}`}>
@@ -735,6 +809,14 @@ export default function AddTransactionModal() {
                 );
               })()}
             </div>
+
+            <FormErrorBanner
+              message={error}
+              focusRef={errorBannerRef}
+              onDismiss={() => { setError(""); isValidationBannerRef.current = false; }}
+              dismissLabel={tr("Dismiss error", "Tutup pesan error")}
+              className="px-6 pt-1 pb-2"
+            />
 
             <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-6 py-3 space-y-5 pb-4">
               {/* Wallet Row */}
@@ -929,6 +1011,8 @@ export default function AddTransactionModal() {
                           : "text-[var(--color-primary-light)] placeholder-[var(--color-primary)]/40"
                       }`}
                       aria-label="Transaction amount"
+                      aria-invalid={amountError}
+                      aria-describedby={amountError ? "add-tx-amount-error" : undefined}
                     />
                     {isKeypadOpen && !amountError && (
                       <span className="absolute right-0 top-1/2 -translate-y-1/2 w-0.5 h-8 bg-[var(--color-primary-light)] animate-pulse rounded-full" />
@@ -937,12 +1021,17 @@ export default function AddTransactionModal() {
                   {amountError && (
                     <div
                       className="w-6 h-6 rounded-full bg-red-500 text-white font-bold text-xs flex items-center justify-center shadow-md shrink-0 select-none"
-                      title="Amount is required"
+                      aria-hidden="true"
                     >
                       !
                     </div>
                   )}
                 </div>
+                {amountError && (
+                  <p id="add-tx-amount-error" className="mt-1.5 text-xs text-red-400 pl-1 font-medium">
+                    {tr("Enter an amount greater than 0.", "Masukkan jumlah lebih dari 0.")}
+                  </p>
+                )}
                 {showConversionPreview && (
                   <p className="mt-1.5 text-xs text-slate-400 pl-1 flex items-center gap-1">
                     <span className="text-slate-500">{tr("approx.", "sekitar")}</span>
@@ -950,18 +1039,20 @@ export default function AddTransactionModal() {
                     <span className="text-slate-500 flex items-center gap-1">{tr("in wallet", "di dompet")} (<CurrencyFlag flag={walletCurrencyInfo?.flag ?? ""} code={walletCurrency} className="text-xs" /> {walletCurrency})</span>
                   </p>
                 )}
-                {!isKeypadOpen && <p className="mt-1 text-[10px] text-slate-600 pl-1">{tr("Tap to enter amount", "Ketuk untuk memasukkan jumlah")}</p>}
+                {!isKeypadOpen && !amountError && <p className="mt-1 text-[10px] text-slate-600 pl-1">{tr("Tap to enter amount", "Ketuk untuk memasukkan jumlah")}</p>}
               </div>
               )}
 
               {/* Category Row */}
               {!isSplitMode && (
+              <div>
               <button
                 type="button"
                 onClick={() => {
                   setIsKeypadOpen(false);
                   setIsCategoryPickerOpen(true);
                 }}
+                aria-describedby={categoryError ? "add-tx-category-error" : undefined}
                 className={`w-full flex items-center justify-between py-2 text-left group transition-colors duration-200 ${
                   categoryError
                     ? "border-b-2 border-red-500"
@@ -1019,6 +1110,12 @@ export default function AddTransactionModal() {
                   }`}
                 />
               </button>
+              {categoryError && (
+                <p id="add-tx-category-error" className="mt-1.5 text-xs text-red-400 pl-1 font-medium">
+                  {tr("Please select a category.", "Pilih kategori terlebih dahulu.")}
+                </p>
+              )}
+              </div>
               )}
 
               {/* Description Row with Smart Options */}
@@ -1184,7 +1281,16 @@ export default function AddTransactionModal() {
                       mainCategory={category}
                       mainSubCategory={subCategory}
                       items={splitItems}
-                      onChange={setSplitItems}
+                      onChange={(next) => {
+                        setSplitItems(next);
+                        if (isValidationBannerRef.current && error) {
+                          const allValid = next.length > 0 && next.every((i) => i.title.trim() && parseFloat(i.amount) > 0 && i.category);
+                          if (allValid) {
+                            setError("");
+                            isValidationBannerRef.current = false;
+                          }
+                        }
+                      }}
                     />
                   )}
                 </>
@@ -1319,11 +1425,31 @@ export default function AddTransactionModal() {
                   )}
                 </div>
               )}
-
-              {error && (
-                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs">{error}</div>
-              )}
             </div>
+
+            {/* Safety Floor Confirmation Banner (Never dead-end blocks real spending) */}
+            {floorConfirmWarning && (
+              <div className="px-6 py-3 bg-amber-500/12 border-t border-amber-500/35 space-y-2.5 flex-shrink-0">
+                <p className="text-xs text-amber-100 leading-relaxed">{floorConfirmWarning}</p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFloorConfirmWarning(null)}
+                    className="px-4 py-2 rounded-full bg-white/8 hover:bg-white/14 text-slate-200 text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    {tr("Cancel", "Batal")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => handleSubmit(true)}
+                    className="flex-1 py-2 rounded-full bg-amber-500 hover:bg-amber-400 text-[#0c0d10] text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {saving ? tr("Saving...", "Menyimpan...") : tr("Save Anyway", "Tetap Simpan")}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Sticky Save Footer — always at bottom of transaction card, stays above device keyboard when open */}
             <div
@@ -1335,7 +1461,7 @@ export default function AddTransactionModal() {
               <button
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={handleSubmit}
+                onClick={() => handleSubmit(false)}
                 disabled={saving}
                 className="flex-1 py-3.5 rounded-full bg-[#26282f] hover:bg-[#32353e] active:bg-[#1f2026] text-white font-bold text-sm tracking-wide transition-all shadow-md active:scale-[0.99] disabled:opacity-50 text-center cursor-pointer"
               >
@@ -1362,7 +1488,7 @@ export default function AddTransactionModal() {
             currencyCode={currency}
             displayValue={formatDisplayAmount(rawAmount)}
             value={rawAmount}
-            onChange={(val) => setRawAmount(val)}
+            onChange={(val) => { setRawAmount(val); clearAmountErrorIfValid(val); }}
             onSubmit={handleAmountEnter}
             submitOnMathEvaluate={true}
             quickOptions="amounts"
@@ -1409,7 +1535,7 @@ export default function AddTransactionModal() {
 
           <CategoryPickerModal isOpen={isCategoryPickerOpen} onClose={() => setIsCategoryPickerOpen(false)}
             type={activeTab} selectedCategory={category} selectedSubCategory={subCategory}
-            onSelect={(cat, subCat) => { setCategory(cat); setSubCategory(subCat); setDescription(""); setIsUserManualCategory(true); setIsUserManualDescription(false); setAutoAppliedInfo(null); }} />
+            onSelect={(cat, subCat) => { setCategory(cat); setSubCategory(subCat); clearCategoryErrorIfValid(cat); setDescription(""); setIsUserManualCategory(true); setIsUserManualDescription(false); setAutoAppliedInfo(null); }} />
 
           <WithPeopleModal
             isOpen={isWithModalOpen}

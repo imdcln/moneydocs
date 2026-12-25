@@ -1,5 +1,7 @@
 import mongoose, { Schema, Document, Model, Types } from "mongoose";
 
+export type BalanceAdjustmentSource = "MANUAL" | "TRANSFER";
+
 export interface IBalanceAdjustment extends Document {
   userId: Types.ObjectId;
   walletId: Types.ObjectId;
@@ -9,6 +11,7 @@ export interface IBalanceAdjustment extends Document {
   newBalance: number;
   delta: number;
   note?: string;
+  source?: BalanceAdjustmentSource;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -23,6 +26,7 @@ const BalanceAdjustmentSchema = new Schema<IBalanceAdjustment>(
     newBalance: { type: Number, required: true },
     delta: { type: Number, required: true },
     note: { type: String, trim: true, maxlength: 500 },
+    source: { type: String, enum: ["MANUAL", "TRANSFER"], default: "MANUAL" },
   },
   { timestamps: true }
 );

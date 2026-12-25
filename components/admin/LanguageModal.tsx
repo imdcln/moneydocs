@@ -3,6 +3,7 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { Check, Languages, X } from "lucide-react";
 import { AppLanguage, SUPPORTED_LANGUAGES } from "@/lib/i18n";
+import CurrencyFlag from "@/components/admin/CurrencyFlag";
 import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
 
@@ -98,9 +99,7 @@ export default function LanguageModal({ isOpen, onClose }: LanguageModalProps) {
                     }}
                   >
                     <div className="flex items-center gap-3.5">
-                      <span className="text-2xl leading-none" aria-hidden="true">
-                        {item.flag}
-                      </span>
+                      <CurrencyFlag flag={item.flag} code={item.code} className="text-2xl" />
                       <div>
                         <p className="text-white font-semibold text-sm">{item.nativeName}</p>
                         <p className="text-slate-400 text-xs mt-0.5">{subLabel}</p>

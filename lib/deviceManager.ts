@@ -13,7 +13,9 @@ export function parseDeviceName(ua: string): { name: string; type: "mobile" | "t
   if (/Android/i.test(ua)) {
     type = /Mobile/i.test(ua) ? "mobile" : "tablet";
     const modelMatch = ua.match(/Android[^;]+;\s*([^;\)]+)/i);
-    const model = modelMatch ? modelMatch[1].trim() : "";
+    const model = modelMatch
+      ? modelMatch[1].replace(/(?:^|\s+)Build\/.*$/i, "").trim()
+      : "";
     if (model && model.length > 1 && model !== "K") {
       os = `Android (${model})`;
     } else {

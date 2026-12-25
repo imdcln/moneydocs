@@ -36,6 +36,10 @@ export interface ITransaction extends Document {
   eventCurrency?: string;
   withPeople?: string[];
   excludeFromReport?: boolean;
+  // Savings Goal spending flag
+  isFromSavingsGoal?: boolean;
+  savingsGoalName?: string;
+  savingsPlanSpendId?: Types.ObjectId;
   // Debt-specific fields
   debtParty?: string;
   debtDueDate?: Date;
@@ -72,6 +76,10 @@ const TransactionSchema = new Schema<ITransaction>(
     eventCurrency: { type: String },
     withPeople: [{ type: String }],
     excludeFromReport: { type: Boolean, default: false },
+    // Savings Goal spending flag
+    isFromSavingsGoal: { type: Boolean, default: false },
+    savingsGoalName: { type: String },
+    savingsPlanSpendId: { type: Schema.Types.ObjectId },
     // Debt-specific
     debtParty: { type: String },
     debtDueDate: { type: Date },

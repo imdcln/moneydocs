@@ -108,6 +108,8 @@ export default async function TransactionsPage() {
         debtDueDate: tx.debtDueDate ? safeIsoDate(tx.debtDueDate) || undefined : undefined,
         debtRepaidAmount: tx.debtRepaidAmount,
         debtStatus: tx.debtStatus,
+        isFromSavingsGoal: Boolean(tx.isFromSavingsGoal),
+        savingsGoalName: tx.savingsGoalName,
         debtPayments: Array.isArray(tx.debtPayments)
           ? tx.debtPayments.map((p: any) => ({
               _id: p._id ? String(p._id) : undefined,

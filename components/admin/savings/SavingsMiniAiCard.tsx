@@ -10,6 +10,7 @@ import {
   Target,
 } from "lucide-react";
 import { formatMoney } from "@/lib/currency";
+import { useLanguage } from "@/context/LanguageContext";
 import { buildSavingsCoachReport, type SavingsCoachTone } from "@/lib/savingsCoach";
 import type {
   BudgetComparisonData,
@@ -136,6 +137,7 @@ export default function SavingsMiniAiCard({
   evaluation,
   budgetComparison,
 }: SavingsMiniAiCardProps) {
+  const { language, tr } = useLanguage();
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const currency = plan.currency || "TWD";
 
@@ -146,8 +148,9 @@ export default function SavingsMiniAiCard({
         period,
         evaluation,
         budgetComparison,
+        language,
       }),
-    [plan, period, evaluation, budgetComparison]
+    [plan, period, evaluation, budgetComparison, language]
   );
 
   const { paceMetrics, presetReplies } = report;
@@ -166,11 +169,14 @@ export default function SavingsMiniAiCard({
             <div className="flex items-center gap-1.5 flex-wrap">
               <h3 className="text-white font-bold text-sm tracking-tight">Doc</h3>
               <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-white/6 text-slate-300">
-                Savings Guide
+                {tr("Savings Guide", "Panduan Tabungan")}
               </span>
             </div>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              Day {paceMetrics.daysElapsed} of {paceMetrics.totalDays}
+              {tr(
+                `Day ${paceMetrics.daysElapsed} of ${paceMetrics.totalDays}`,
+                `Hari ${paceMetrics.daysElapsed} dari ${paceMetrics.totalDays}`
+              )}
             </p>
           </div>
         </div>
@@ -188,23 +194,23 @@ export default function SavingsMiniAiCard({
           <div className="p-3 rounded-2xl bg-white/4 border border-white/6">
             <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-medium">
               <CalendarCheck2 className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-              <span>Should&apos;ve Saved</span>
+              <span>{tr("Should've Saved", "Seharusnya Tersimpan")}</span>
             </div>
             <p className="text-base font-extrabold text-white mt-1 break-words">
               {formatMoney(paceMetrics.expectedSavedToday, currency)}
             </p>
-            <p className="text-[10px] text-slate-500 mt-0.5">By today</p>
+            <p className="text-[10px] text-slate-500 mt-0.5">{tr("By today", "Hingga hari ini")}</p>
           </div>
 
           <div className="p-3 rounded-2xl bg-white/4 border border-white/6">
             <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-medium">
               <Target className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-              <span>Daily Target</span>
+              <span>{tr("Daily Target", "Target Harian")}</span>
             </div>
             <p className="text-base font-extrabold text-white mt-1 break-words">
               {formatMoney(paceMetrics.dailyTarget, currency)}
             </p>
-            <p className="text-[10px] text-slate-500 mt-0.5">Per day</p>
+            <p className="text-[10px] text-slate-500 mt-0.5">{tr("Per day", "Per hari")}</p>
           </div>
         </div>
 
@@ -215,7 +221,7 @@ export default function SavingsMiniAiCard({
             ) : (
               <TrendingDown className="w-4 h-4 text-amber-300 shrink-0" />
             )}
-            <span className="text-xs font-semibold text-slate-300">Today&apos;s Pace</span>
+            <span className="text-xs font-semibold text-slate-300">{tr("Today's Pace", "Laju Hari Ini")}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span
@@ -227,7 +233,7 @@ export default function SavingsMiniAiCard({
               {formatMoney(Math.abs(paceMetrics.paceDiff), currency)}
             </span>
             <span className="text-[10px] font-semibold text-slate-400">
-              {isAhead ? "ahead" : "behind"}
+              {isAhead ? tr("ahead", "lebih cepat") : tr("behind", "tertinggal")}
             </span>
           </div>
         </div>
@@ -273,7 +279,7 @@ export default function SavingsMiniAiCard({
 
           <div className="pt-2 border-t border-white/6 space-y-1.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Recommendations
+              {tr("Recommendations", "Rekomendasi")}
             </p>
             <ul className="space-y-1.5">
               {report.recommendations.map((rec, idx) => (
@@ -294,7 +300,7 @@ export default function SavingsMiniAiCard({
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-semibold text-slate-400 flex items-center gap-1">
             <MessageSquare className="w-3 h-3" />
-            Ask Doc
+            {tr("Ask Doc", "Tanya Doc")}
           </span>
           {activePreset && (
             <button
@@ -303,7 +309,7 @@ export default function SavingsMiniAiCard({
               className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-400 hover:text-white transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" />
-              <span>Summary</span>
+              <span>{tr("Summary", "Ringkasan")}</span>
             </button>
           )}
         </div>

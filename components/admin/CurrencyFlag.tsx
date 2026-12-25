@@ -35,6 +35,8 @@ const CURRENCY_TO_COUNTRY: Record<string, string> = {
   CNY: "cn", // China
   THB: "th", // Thailand
   VND: "vn", // Vietnam
+  EN: "us", // English (United States)
+  ID: "id", // Indonesian (Indonesia)
 };
 
 export default function CurrencyFlag({

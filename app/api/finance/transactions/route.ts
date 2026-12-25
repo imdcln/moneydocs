@@ -13,7 +13,12 @@ import { createAndSendNotification } from "@/lib/notifications";
 import { getBudgetDisplayName } from "@/lib/budgetUtils";
 import { getRunningBudgetsQuery, isTransactionMatchingBudget } from "@/lib/budgetServer";
 import { notifyWalletTransactionActivity } from "@/lib/walletNotifications";
-import { checkSavingsBalanceGuard, enforceLockedSavingsDrawdown } from "@/lib/savingsDrawdown";
+import {
+  appendSavingsActivityLog,
+  checkSavingsBalanceGuard,
+  enforceLockedSavingsDrawdown,
+  type SavingsBalanceGuardResult,
+} from "@/lib/savingsDrawdown";
 import { getUserWalletPermissions } from "@/lib/walletPermissions";
 
 async function getUserId(): Promise<string | null> {
@@ -142,6 +147,7 @@ export async function POST(req: NextRequest) {
     eventName,
     eventCurrency,
     withPeople,
+    confirmBelowFloor,
   } = body;
 
   if (!type || !title || amount === undefined || amount === null || !category) {
@@ -204,7 +210,9 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Check Savings Plan Balance Guard before creating transaction
+  // Check Savings Plan Safety Floor Alert before creating transaction
+  let savingsWarning: string | undefined;
+  let savingsFloorMeta: { shortfall?: number; projectedBalance?: number; expectedMinimum?: number } | undefined;
   if (validWalletId) {
     const targetWalletForGuard = await Wallet.findById(validWalletId).select("currency").lean();
     const walletCurrForGuard = (targetWalletForGuard as { currency?: string } | null)?.currency ?? "IDR";
@@ -219,14 +227,33 @@ export async function POST(req: NextRequest) {
         ? -amtInWalletCurrForGuard
         : 0;
     if (projectedDelta < 0) {
-      const guard = await checkSavingsBalanceGuard(userId, [
-        { walletId: validWalletId, walletCurrency: walletCurrForGuard, delta: projectedDelta },
-      ]).catch(() => ({ allowed: true, error: undefined }));
-      if (!guard.allowed) {
+      const guard: SavingsBalanceGuardResult = await checkSavingsBalanceGuard(
+        userId,
+        [{ walletId: validWalletId, walletCurrency: walletCurrForGuard, delta: projectedDelta }],
+        { confirmBelowFloor: Boolean(confirmBelowFloor) }
+      ).catch(() => ({ allowed: true, mode: "OFF" as const }));
+      if (!guard.allowed && guard.requiresConfirm) {
         return NextResponse.json(
-          { error: guard.error || "Transaction blocked by Savings Plan Balance Guard." },
-          { status: 400 }
+          {
+            error: guard.error || "This transaction dips below your Savings Plan Safety Floor. Save anyway?",
+            requiresConfirm: true,
+            code: "SAVINGS_FLOOR_CONFIRM",
+            warning: guard.warning,
+            shortfall: guard.shortfall,
+            projectedBalance: guard.projectedBalance,
+            expectedMinimum: guard.expectedMinimum,
+            currency: guard.currency,
+          },
+          { status: 409 }
         );
+      }
+      if (guard.warning) {
+        savingsWarning = guard.warning;
+        savingsFloorMeta = {
+          shortfall: guard.shortfall,
+          projectedBalance: guard.projectedBalance,
+          expectedMinimum: guard.expectedMinimum,
+        };
       }
     }
   }
@@ -316,8 +343,24 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  if (savingsWarning) {
+    appendSavingsActivityLog(userId, {
+      type: "BALANCE_BELOW_FLOOR",
+      title: "Balance dipped below safety floor",
+      message: `${cleanTitle}: ${savingsWarning}`,
+      amount: savingsFloorMeta?.shortfall,
+      previousAmount: savingsFloorMeta?.expectedMinimum,
+      newAmount: savingsFloorMeta?.projectedBalance,
+      walletId: validWalletId || undefined,
+    }).catch(() => {});
+  }
+
   return NextResponse.json(
-    { transaction, ...(savingsNotice ? { savingsNotice } : {}) },
+    {
+      transaction,
+      ...(savingsNotice ? { savingsNotice } : {}),
+      ...(savingsWarning ? { savingsWarning } : {}),
+    },
     { status: 201 }
   );
 }

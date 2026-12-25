@@ -9,6 +9,8 @@ import { AdminModalProvider } from "@/hooks/useAdminModal";
 import { ToastProvider } from "@/components/ui/Toast";
 import { WalletProvider } from "@/hooks/useWalletContext";
 import SessionDeviceWatcher from "@/components/admin/SessionDeviceWatcher";
+import WrappedAutoLaunch from "@/components/wrapped/WrappedAutoLaunch";
+import { canAccessWrapped } from "@/lib/wrappedAccess";
 
 export default async function DashboardLayout({
   children,
@@ -48,6 +50,8 @@ export default async function DashboardLayout({
     }
   }
 
+  const wrappedAccess = canAccessWrapped(session.user.email);
+
   return (
     <WalletProvider>
       <AdminModalProvider>
@@ -55,6 +59,13 @@ export default async function DashboardLayout({
           <div className="dashboard-shell min-h-screen bg-[#0c0d10] text-slate-100">
             {/* Real-time active session watcher: kicks out disconnected devices immediately */}
             <SessionDeviceWatcher />
+
+            {/* Automatically open Wrapped once on first visit during Dec 30 to Jan 30 */}
+            <WrappedAutoLaunch
+              userEmail={session.user.email}
+              isPublicWindow={wrappedAccess.isPublicWindow}
+              wrappedYear={wrappedAccess.wrappedYear}
+            />
 
             {/* Dedicated route-level favicon enforcement */}
             <link rel="icon" href="/assets/icons/MoneyDocs_Logomark_Square.png" type="image/png" />

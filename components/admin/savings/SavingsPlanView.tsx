@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
 import {
   PiggyBank,
@@ -12,8 +12,6 @@ import {
   Lock,
   Unlock,
   Calendar,
-  ArrowRightLeft,
-  Layers,
   AlertCircle,
   Info,
   RefreshCw,
@@ -27,52 +25,100 @@ import {
   Minus,
   BookmarkCheck,
   Trash2,
+  RotateCcw,
+  Undo2,
+  ArrowRight,
 } from "lucide-react";
 import { formatMoney, formatThousands, getCurrencyDisplayCode } from "@/lib/currency";
+import { useLanguage } from "@/context/LanguageContext";
 import { useToast } from "@/components/ui/Toast";
 import { CustomKeypadDrawer, formatKeypadDisplay, safeEvaluateMath } from "@/components/admin/CustomKeypad";
 import SavingsPlanSetupWizard from "./SavingsPlanSetupWizard";
-import TransferToWalletModal from "./TransferToWalletModal";
 import SpendAllocationModal from "./SpendAllocationModal";
 import SavingsMiniAiCard from "./SavingsMiniAiCard";
+import BudgetOnboardingTour, { type SpotlightStep } from "@/components/admin/budget/BudgetOnboardingTour";
+import {
+  SAVINGS_TOUR_STEPS,
+  SAVINGS_TOUR_STEPS_ID,
+  SAVINGS_SETUP_TOUR_STEPS,
+  SAVINGS_SETUP_TOUR_STEPS_ID,
+  type SavingsTourStep,
+  type SavingsSubTab,
+} from "./savingsTourSteps";
 import type { SavingsPlanApiResponse, WalletOption } from "./SavingsPlanTypes";
 
 interface SavingsPlanViewProps {
   wallets: WalletOption[];
   onWalletsRefresh?: () => void;
+  isTourOpen?: boolean;
+  onTourClose?: () => void;
+  onTourComplete?: () => void;
 }
 
-type SavingsSubTab = "OVERVIEW" | "ALLOCATIONS" | "CLAIMABLES" | "HISTORY";
+interface SpendModalTarget {
+  allocationId?: string;
+  claimableId?: string;
+  allocationName: string;
+  remainingSpendable: number;
+  goalTotalTarget?: number;
+  alreadySpent?: number;
+  isInProgress?: boolean;
+}
 
-export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPlanViewProps) {
+export default function SavingsPlanView({
+  wallets,
+  onWalletsRefresh,
+  isTourOpen = false,
+  onTourClose,
+  onTourComplete,
+}: SavingsPlanViewProps) {
+  const { language, tr } = useLanguage();
   const { toast } = useToast();
   const [data, setData] = useState<SavingsPlanApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [subTab, setSubTab] = useState<SavingsSubTab>("OVERVIEW");
-  const [transferTarget, setTransferTarget] = useState<{
-    allocationId?: string;
-    targetLabel: string;
-    amount: number;
-  } | null>(null);
-  const [spendTarget, setSpendTarget] = useState<{
-    allocationId: string;
-    allocationName: string;
-    remainingSpendable: number;
-  } | null>(null);
+  const [spendTarget, setSpendTarget] = useState<SpendModalTarget | null>(null);
+  const preTourTabRef = useRef<SavingsSubTab>("OVERVIEW");
+  const wasTourOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (isTourOpen && !wasTourOpenRef.current) {
+      preTourTabRef.current = subTab;
+    } else if (!isTourOpen && wasTourOpenRef.current) {
+      setSubTab(preTourTabRef.current);
+    }
+    wasTourOpenRef.current = isTourOpen;
+  }, [isTourOpen, subTab]);
+
+  const hasActivePlan = Boolean(
+    data?.hasPlan &&
+      data.plan &&
+      data.period &&
+      data.evaluation &&
+      data.budgetComparison &&
+      data.allocationResult
+  );
+
+  const tourSteps = useMemo(() => {
+    if (!hasActivePlan) {
+      return language === "id" ? SAVINGS_SETUP_TOUR_STEPS_ID : SAVINGS_SETUP_TOUR_STEPS;
+    }
+    return language === "id" ? SAVINGS_TOUR_STEPS_ID : SAVINGS_TOUR_STEPS;
+  }, [hasActivePlan, language]);
+
+  const handleTourStepChange = useCallback((_stepIdx: number, step: SpotlightStep) => {
+    const savingsStep = step as SavingsTourStep;
+    if (savingsStep.tab) {
+      setSubTab(savingsStep.tab);
+    }
+  }, []);
   const [adjustInput, setAdjustInput] = useState("");
   const [adjustKeypadOpen, setAdjustKeypadOpen] = useState(false);
   const [adjustKeypadValue, setAdjustKeypadValue] = useState("");
   const [adjustBusy, setAdjustBusy] = useState(false);
   const [claimBusyId, setClaimBusyId] = useState<string | null>(null);
-  const [spendClaimableTarget, setSpendClaimableTarget] = useState<{
-    claimableId: string;
-    name: string;
-    remainingAmount: number;
-  } | null>(null);
-  const [spendClaimableAmt, setSpendClaimableAmt] = useState("");
-  const [spendClaimableWalletId, setSpendClaimableWalletId] = useState("");
-  const [spendClaimableBusy, setSpendClaimableBusy] = useState(false);
+  const [undoBusyId, setUndoBusyId] = useState<string | null>(null);
 
   const fetchPlan = useCallback(async () => {
     try {
@@ -80,7 +126,7 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
       const res = await fetch("/api/finance/savings-plan", { cache: "no-store" });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error || "Failed to load Savings Plan");
+        setError(json.error || tr("Failed to load Savings Plan", "Gagal memuat Rencana Tabungan"));
         return;
       }
       setData(json);
@@ -88,28 +134,11 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
         toast(json.drawdownNotice, "info");
       }
     } catch {
-      setError("Network error while loading Savings Plan.");
+      setError(tr("Network error while loading Savings Plan.", "Kesalahan jaringan saat memuat Rencana Tabungan."));
     } finally {
       setLoading(false);
     }
-  }, [toast]);
-
-  const handleExcludeWallet = async (walletId: string) => {
-    try {
-      const res = await fetch("/api/finance/savings-plan", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ excludeWalletId: walletId }),
-      });
-      const json = await res.json();
-      if (res.ok) {
-        setData(json);
-        toast("Wallet excluded from Savings Plan scope", "info");
-      }
-    } catch {
-      // ignore
-    }
-  };
+  }, [toast, tr]);
 
   const openAdjustKeypad = () => {
     setAdjustKeypadValue(adjustInput && adjustInput !== "0" ? adjustInput : "");
@@ -123,11 +152,13 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
     setAdjustKeypadOpen(false);
   };
 
-  const handleManualAdjustSavings = async (mode: "ADD" | "REMOVE") => {
-    const val = Number(adjustInput);
-    if (!Number.isFinite(val) || val <= 0) {
-      toast("Enter a valid positive amount", "info");
-      return;
+  const handleManualAdjustSavings = async (mode: "ADD" | "REMOVE" | "RESET") => {
+    if (mode !== "RESET") {
+      const val = Number(adjustInput);
+      if (!Number.isFinite(val) || val <= 0) {
+        toast(tr("Enter a valid positive amount", "Masukkan jumlah positif yang valid"), "info");
+        return;
+      }
     }
     setAdjustBusy(true);
     try {
@@ -136,25 +167,27 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           adjustSavingsMode: mode,
-          adjustSavingsAmount: val,
+          adjustSavingsAmount: mode === "RESET" ? undefined : Number(adjustInput),
         }),
       });
       const json = await res.json();
       if (!res.ok) {
-        toast(json.error || "Unable to adjust savings", "info");
+        toast(json.error || tr("Unable to adjust savings", "Tidak dapat menyesuaikan tabungan"), "info");
         return;
       }
       setData(json);
       setAdjustInput("");
       toast(
         json.gateChangedNotice ||
-          (mode === "ADD"
-            ? "Savings added & minimum balance gate updated"
-            : "Savings removed & minimum balance gate updated"),
+          (mode === "RESET"
+            ? tr("Savings override reset to Auto", "Penyesuaian tabungan direset ke Otomatis")
+            : mode === "ADD"
+            ? tr("Manual savings boost applied", "Penambahan tabungan manual diterapkan")
+            : tr("Manual savings hold-back applied", "Penahanan tabungan manual diterapkan")),
         "success"
       );
     } catch {
-      toast("Network error while adjusting savings", "info");
+      toast(tr("Network error while adjusting savings", "Kesalahan jaringan saat menyesuaikan tabungan"), "info");
     } finally {
       setAdjustBusy(false);
     }
@@ -170,13 +203,13 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
       });
       const json = await res.json();
       if (!res.ok) {
-        toast(json.error || "Unable to lock allocation to Claimables", "info");
+        toast(json.error || tr("Unable to lock allocation to Claimables", "Tidak dapat mengunci alokasi ke Klaim"), "info");
         return;
       }
       setData(json);
-      toast("Allocation locked into Claimables", "success");
+      toast(tr("Goal locked into Claimables", "Target dikunci ke dalam Klaim"), "success");
     } catch {
-      toast("Network error while locking allocation", "info");
+      toast(tr("Network error while locking goal", "Kesalahan jaringan saat mengunci target"), "info");
     } finally {
       setClaimBusyId(null);
     }
@@ -192,51 +225,46 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
       });
       const json = await res.json();
       if (!res.ok) {
-        toast(json.error || "Unable to release claimable", "info");
+        toast(json.error || tr("Unable to release claimable", "Tidak dapat melepaskan klaim"), "info");
         return;
       }
       setData(json);
-      toast("Claimable allocation released", "info");
+      toast(tr("Claimable released back to Goals", "Klaim dikembalikan ke Target"), "info");
     } catch {
-      toast("Network error while releasing claimable", "info");
+      toast(tr("Network error while releasing claimable", "Kesalahan jaringan saat melepaskan klaim"), "info");
     } finally {
       setClaimBusyId(null);
     }
   };
 
-  const handleSpendClaimableSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!spendClaimableTarget) return;
-    const amt = Number(spendClaimableAmt);
-    if (!Number.isFinite(amt) || amt <= 0) {
-      toast("Enter a valid positive amount", "info");
-      return;
-    }
-    setSpendClaimableBusy(true);
+  const handleUndoSpend = async (spendRecordId: string, goalName: string) => {
+    setUndoBusyId(spendRecordId);
     try {
-      const res = await fetch("/api/finance/savings-plan", {
-        method: "PATCH",
+      const res = await fetch("/api/finance/savings-plan/spend/undo", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          spendClaimableId: spendClaimableTarget.claimableId,
-          spendAmount: amt,
-          walletId: spendClaimableWalletId || undefined,
-        }),
+        body: JSON.stringify({ spendRecordId }),
       });
       const json = await res.json();
       if (!res.ok) {
-        toast(json.error || "Unable to redeem claimable", "info");
+        toast(json.error || tr("Unable to undo spend", "Tidak dapat membatalkan pengeluaran"), "info");
         return;
       }
       setData(json);
-      setSpendClaimableTarget(null);
-      setSpendClaimableAmt("");
-      toast(`Redeemed from ${spendClaimableTarget.name}`, "success");
+      toast(
+        json.walletRefunded
+          ? tr(
+              `Undid spend from "${goalName}" — wallet refunded & transaction removed`,
+              `Pengeluaran dari "${goalName}" dibatalkan — saldo dompet dikembalikan & transaksi dihapus`
+            )
+          : tr(`Undid spend from "${goalName}"`, `Pengeluaran dari "${goalName}" dibatalkan`),
+        "success"
+      );
       onWalletsRefresh?.();
     } catch {
-      toast("Network error while redeeming claimable", "info");
+      toast(tr("Network error while undoing spend", "Kesalahan jaringan saat membatalkan pengeluaran"), "info");
     } finally {
-      setSpendClaimableBusy(false);
+      setUndoBusyId(null);
     }
   };
 
@@ -259,7 +287,7 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
       <div className="money-card w-full p-6 bg-[#141519] border border-red-500/20 rounded-3xl text-center space-y-3">
         <AlertCircle className="w-8 h-8 text-red-400 mx-auto" />
         <p className="text-white font-semibold text-sm">
-          {error || "Unable to load Savings Plan."}
+          {error || tr("Unable to load Savings Plan.", "Tidak dapat memuat Rencana Tabungan.")}
         </p>
         <button
           type="button"
@@ -270,48 +298,57 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/8 hover:bg-white/12 text-white text-xs font-semibold transition-colors cursor-pointer"
         >
           <RefreshCw className="w-3.5 h-3.5" />
-          <span>Retry</span>
+          <span>{tr("Retry", "Coba Lagi")}</span>
         </button>
       </div>
     );
   }
 
-  // First-time user pathway: do not auto-set a default plan
+  // First-time user pathway
   if (
     !data.hasPlan ||
     !data.plan ||
     !data.period ||
     !data.evaluation ||
     !data.budgetComparison ||
-    !data.allocationResult ||
-    !data.overallTransferStatus
+    !data.allocationResult
   ) {
     return (
-      <SavingsPlanSetupWizard
-        wallets={wallets}
-        defaultCurrency={data.defaultCurrency || "TWD"}
-        onCreated={() => {
-          toast("Savings Plan created", "success");
-          setLoading(true);
-          fetchPlan();
-        }}
-      />
+      <>
+        <div id="spotlight-savings-setup" className="w-full">
+          <SavingsPlanSetupWizard
+            wallets={wallets}
+            defaultCurrency={data.defaultCurrency || "TWD"}
+            onCreated={() => {
+              toast(tr("Savings Plan created", "Rencana Tabungan dibuat"), "success");
+              setLoading(true);
+              fetchPlan();
+            }}
+          />
+        </div>
+        <BudgetOnboardingTour
+          isOpen={isTourOpen}
+          onClose={() => onTourClose?.()}
+          onComplete={() => onTourComplete?.()}
+          steps={tourSteps}
+          ariaLabel={tr("Interactive Savings Plan guide tour", "Tur panduan interaktif Rencana Tabungan")}
+        />
+      </>
     );
   }
 
-  const { plan, period, evaluation, budgetComparison, allocationResult, overallTransferStatus } = data;
+  const { plan, period, evaluation, budgetComparison, allocationResult } = data;
   const currency = plan.currency || "TWD";
   const displayCode = getCurrencyDisplayCode(currency);
-
-  const hasTransferredFunds =
-    plan.planTransfers.length > 0 ||
-    allocationResult.allocations.some((a) => a.transferredAmount > 0);
 
   const includedCount = plan.includedWalletIds?.length || 0;
   const walletScopeLabel =
     includedCount === 0
-      ? "All Wallets"
-      : `${includedCount} Wallet${includedCount === 1 ? "" : "s"}`;
+      ? tr("All Wallets", "Semua Dompet")
+      : tr(
+          `${includedCount} Wallet${includedCount === 1 ? "" : "s"}`,
+          `${includedCount} Dompet`
+        );
 
   const budgetUsedPercent =
     budgetComparison.startingBudget > 0
@@ -322,30 +359,30 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
       : 0;
 
   const thresholdUnlockPercent =
-    evaluation.triggerMode === "MINIMUM_BALANCE"
-      ? evaluation.effectiveBalanceGate > 0
-        ? Math.min(
-            100,
-            Math.max(
-              0,
-              Math.round((evaluation.floatingSpendableCash / evaluation.effectiveBalanceGate) * 100)
-            )
-          )
-        : 100
-      : evaluation.surplusTriggerThreshold > 0
+    evaluation.effectiveBalanceGate > 0
       ? Math.min(
           100,
           Math.max(
             0,
-            Math.round((Math.max(0, evaluation.netSurplus) / evaluation.surplusTriggerThreshold) * 100)
+            Math.round((evaluation.floatingSpendableCash / evaluation.effectiveBalanceGate) * 100)
           )
         )
       : 100;
 
+  const spendRecords = plan.spendRecords || [];
+  const manualOffset = evaluation.manualSavingsOffset || 0;
+  const hasManualOverride = Math.abs(manualOffset) > 0;
+  const activeClaimablesCount = (plan.claimedAllocations || []).filter(
+    (c) => c.remainingAmount > 0
+  ).length;
+
   return (
     <div className="w-full space-y-4 animate-fade-in">
       {/* ── Top Hero Summary Card ─────────────────────────────────────────── */}
-      <div className="money-card w-full p-5 bg-[#141519] border border-white/8 rounded-3xl shadow-xl space-y-4">
+      <div
+        id="spotlight-savings-hero"
+        className="money-card w-full p-5 bg-[#141519] border border-white/8 rounded-3xl shadow-xl space-y-4"
+      >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div
@@ -364,7 +401,7 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                 {evaluation.isPlanTargetReached && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold">
                     <CheckCircle2 className="w-3 h-3" />
-                    Target Reached
+                    {tr("Target Reached", "Target Tercapai")}
                   </span>
                 )}
               </div>
@@ -372,7 +409,7 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                 <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
                 <span>{period.label}</span>
                 <span>•</span>
-                <span>{period.daysRemaining}d left</span>
+                <span>{tr(`${period.daysRemaining}d left`, `Sisa ${period.daysRemaining}h`)}</span>
                 <span>•</span>
                 <span>{walletScopeLabel}</span>
               </div>
@@ -380,31 +417,30 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
           </div>
 
           <Link
+            id="spotlight-savings-edit-btn"
             href="/account/savings-plan/edit"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/6 hover:bg-white/10 border border-white/10 text-slate-200 text-xs font-semibold transition-colors shrink-0"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Edit</span>
+            <span>{tr("Edit", "Ubah")}</span>
           </Link>
         </div>
 
-        {/* Saved vs Target + Trigger Threshold */}
+        {/* Saved vs Goal + Safety Floor */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="p-3.5 rounded-2xl bg-white/4 border border-white/6 min-w-0">
-            <p className="text-[11px] text-slate-400 font-medium">Saved / Goal</p>
+            <p className="text-[11px] text-slate-400 font-medium">{tr("Saved / Goal", "Tersimpan / Target")}</p>
             <p className="text-lg font-extrabold text-white mt-0.5 truncate">
               {formatMoney(evaluation.planSavedAmount, currency)}
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-              of {formatMoney(evaluation.targetAmount, currency)}
+              {tr("of", "dari")} {formatMoney(evaluation.targetAmount, currency)}
             </p>
           </div>
 
           <div className="p-3.5 rounded-2xl bg-white/4 border border-white/6 min-w-0">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[11px] text-slate-400 font-medium">
-                {evaluation.triggerMode === "MINIMUM_BALANCE" ? "Min Balance Gate" : "Trigger Gate"}
-              </span>
+              <span className="text-[11px] text-slate-400 font-medium">{tr("Safety Floor", "Batas Aman")}</span>
               {evaluation.isTriggered ? (
                 <Unlock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               ) : (
@@ -412,20 +448,24 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
               )}
             </div>
             <p className="text-lg font-extrabold text-white mt-0.5 truncate">
-              {evaluation.triggerMode === "MINIMUM_BALANCE"
-                ? formatMoney(evaluation.effectiveBalanceGate, currency)
-                : evaluation.surplusTriggerThreshold > 0
-                ? formatMoney(evaluation.surplusTriggerThreshold, currency)
-                : `0 ${displayCode}`}
+              {formatMoney(evaluation.effectiveBalanceGate, currency)}
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-              {evaluation.isTriggered
-                ? "Unlocked"
-                : evaluation.triggerMode === "MINIMUM_BALANCE"
-                ? `Need ${formatMoney(evaluation.amountToTrigger, currency)}`
-                : evaluation.status === "NO_SURPLUS"
-                ? "0 saved yet"
-                : `Need ${formatMoney(evaluation.amountToTrigger, currency)}`}
+              {evaluation.floorDipAmount > 0 ? (
+                <span className="text-amber-300 font-semibold">
+                  {tr(
+                    `Dipping ${formatMoney(evaluation.floorDipAmount, currency)} below floor`,
+                    `Turun ${formatMoney(evaluation.floorDipAmount, currency)} di bawah batas`
+                  )}
+                </span>
+              ) : evaluation.isTriggered ? (
+                tr("Unlocked", "Terbuka")
+              ) : (
+                tr(
+                  `Need ${formatMoney(evaluation.amountToTrigger, currency)} more`,
+                  `Butuh ${formatMoney(evaluation.amountToTrigger, currency)} lagi`
+                )
+              )}
             </p>
           </div>
         </div>
@@ -433,7 +473,7 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
         {/* Main Progress Bar */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-slate-400 font-medium">Goal Progress</span>
+            <span className="text-slate-400 font-medium">{tr("Goal Progress", "Progres Target")}</span>
             <span className="text-white font-bold">{evaluation.planPercentComplete}%</span>
           </div>
           <div className="h-2.5 w-full rounded-full bg-white/8 overflow-hidden">
@@ -449,111 +489,153 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
           </div>
         </div>
 
-        {/* Optional Overall Plan Transfer Button */}
-        {evaluation.isPlanTargetReached && !overallTransferStatus.isFullyTransferred && (
-          <button
-            type="button"
-            onClick={() =>
-              setTransferTarget({
-                targetLabel: plan.name,
-                amount: overallTransferStatus.remainingTransferable,
-              })
-            }
-            className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
-          >
-            <ArrowRightLeft className="w-3.5 h-3.5" />
-            <span>Transfer Goal to Wallet</span>
-          </button>
+        {/* Warning Banner when Manual Boost Dips Below Normal Safety Floor */}
+        {evaluation.floorDipAmount > 0 && (
+          <div className="p-3.5 rounded-2xl bg-amber-500/12 border border-amber-500/35 flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs text-amber-100 leading-relaxed min-w-0">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-0.5 min-w-0">
+                <p className="font-bold text-amber-300">
+                  {tr("Using Money Below Your Normal Safety Floor", "Menggunakan Dana di Bawah Batas Aman Normal")}
+                </p>
+                <p className="text-[11px] text-amber-100/90">
+                  {language === "id" ? (
+                    <>
+                      Sisa cadangan Anda ({formatMoney(evaluation.bufferRemaining, currency)}) berada{" "}
+                      <strong className="text-amber-300">
+                        {formatMoney(evaluation.floorDipAmount, currency)}
+                      </strong>{" "}
+                      di bawah batas aman normal Anda ({formatMoney(evaluation.effectiveBalanceGate, currency)}
+                      ). Batas aman Anda sendiri tidak diubah.
+                    </>
+                  ) : (
+                    <>
+                      Your remaining buffer ({formatMoney(evaluation.bufferRemaining, currency)}) is{" "}
+                      <strong className="text-amber-300">
+                        {formatMoney(evaluation.floorDipAmount, currency)}
+                      </strong>{" "}
+                      below your normal floor ({formatMoney(evaluation.effectiveBalanceGate, currency)}
+                      ). Your safety floor itself was not changed.
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={adjustBusy}
+              onClick={() => handleManualAdjustSavings("RESET")}
+              className="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-[10px] font-bold shrink-0 cursor-pointer transition-colors disabled:opacity-40"
+            >
+              {tr("Reset", "Reset")}
+            </button>
+          </div>
         )}
 
         {/* Warning Banner when Scoped Balance drops below Threshold + Claimed Savings */}
         {evaluation.isBelowExpectedMoney && (
-          <div className="p-3.5 rounded-2xl bg-rose-500/12 border border-rose-500/35 space-y-2">
-            <div className="flex items-start gap-2.5 text-xs text-rose-100 leading-relaxed">
-              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-              <div className="space-y-1 min-w-0">
-                <p className="font-bold text-rose-300">
-                  Balance Below Expected Protected Money
-                </p>
-                <p className="text-[11px] text-rose-100/90">
-                  Your current scoped balance (
-                  <strong>{formatMoney(evaluation.totalScopedBalance, currency)}</strong>) is{" "}
-                  <strong className="text-rose-300">
-                    {formatMoney(evaluation.expectedMoneyShortfall, currency)}
-                  </strong>{" "}
-                  below your expected Threshold + Claimed Savings (
-                  <strong>{formatMoney(evaluation.expectedExistingMoney, currency)}</strong>).
-                  Your claimed allocations remain safely in Claimables, or you can release them
-                  to rebalance.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Trigger Status & Surplus Change Helper Banner (Calm, Non-Punitive) */}
-        {evaluation.status === "NO_SURPLUS" && (
-          <div className="p-3.5 rounded-2xl bg-slate-800/70 border border-white/10 flex items-start gap-2.5 text-xs text-slate-300 leading-relaxed">
-            <Info className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+          <div className="p-3.5 rounded-2xl bg-rose-500/12 border border-rose-500/35 flex items-start gap-2.5 text-xs text-rose-100 leading-relaxed">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
             <div className="space-y-1 min-w-0">
-              <p>
-                {evaluation.cumulativeIncome === 0 && evaluation.cumulativeExpenses === 0 ? (
+              <p className="font-bold text-rose-300">
+                {tr("Balance Below Expected Protected Money", "Saldo di Bawah Dana Terlindungi yang Diharapkan")}
+              </p>
+              <p className="text-[11px] text-rose-100/90">
+                {language === "id" ? (
                   <>
-                    No income or expenses logged yet —{" "}
-                    <strong className="text-white">0 {displayCode}</strong> currently saved.
-                  </>
-                ) : evaluation.cumulativeExpenses > evaluation.cumulativeIncome ? (
-                  <>
-                    Expenses currently exceed income —{" "}
-                    <strong className="text-white">0 {displayCode}</strong> currently saved.
-                    {evaluation.hasSurplusDecreased &&
-                      " Net surplus decreased due to recent expenses."}
+                    Saldo dompet terpilih saat ini (
+                    <strong>{formatMoney(evaluation.totalScopedBalance, currency)}</strong>) berada{" "}
+                    <strong className="text-rose-300">
+                      {formatMoney(evaluation.expectedMoneyShortfall, currency)}
+                    </strong>{" "}
+                    di bawah Batas Aman + Klaim (
+                    <strong>{formatMoney(evaluation.expectedExistingMoney, currency)}</strong>). Target
+                    yang diklaim tetap aman di Klaim, atau Anda dapat melepaskannya untuk menyeimbangkan ulang.
                   </>
                 ) : (
                   <>
-                    Expenses currently match income —{" "}
-                    <strong className="text-white">0 {displayCode}</strong> currently saved.
+                    Your current scoped balance (
+                    <strong>{formatMoney(evaluation.totalScopedBalance, currency)}</strong>) is{" "}
+                    <strong className="text-rose-300">
+                      {formatMoney(evaluation.expectedMoneyShortfall, currency)}
+                    </strong>{" "}
+                    below your Safety Floor + Claimables (
+                    <strong>{formatMoney(evaluation.expectedExistingMoney, currency)}</strong>). Your
+                    claimed goals remain safely in Claimables, or you can release them to rebalance.
                   </>
                 )}
               </p>
-              {hasTransferredFunds && (
-                <p className="text-[11px] text-emerald-300/90">
-                  Funds already transferred to a wallet remain untouched.
-                </p>
-              )}
             </div>
           </div>
         )}
 
-        {evaluation.status === "BELOW_THRESHOLD" && (
+        {/* Status Helper Banner */}
+        {evaluation.status === "NO_SURPLUS" && (
+          <div className="p-3.5 rounded-2xl bg-slate-800/70 border border-white/10 flex items-start gap-2.5 text-xs text-slate-300 leading-relaxed">
+            <Info className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+            <p>
+              {language === "id" ? (
+                <>
+                  Saldo dompet terpilih Anda adalah <strong className="text-white">0 {displayCode}</strong>.
+                  Tabungan mulai dihitung setelah saldo Anda melewati{" "}
+                  <strong className="text-white">
+                    {formatMoney(evaluation.effectiveBalanceGate, currency)}
+                  </strong>
+                  .
+                </>
+              ) : (
+                <>
+                  Your scoped wallet balance is <strong className="text-white">0 {displayCode}</strong>.
+                  Savings start counting once your balance passes{" "}
+                  <strong className="text-white">
+                    {formatMoney(evaluation.effectiveBalanceGate, currency)}
+                  </strong>
+                  .
+                </>
+              )}
+            </p>
+          </div>
+        )}
+
+        {evaluation.status === "BELOW_THRESHOLD" && !evaluation.isBelowExpectedMoney && (
           <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 space-y-2">
             <div className="flex items-start justify-between gap-2 text-xs">
               <div className="flex items-start gap-2.5 text-amber-100/90 leading-relaxed min-w-0">
                 <Lock className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-                <div className="space-y-1 min-w-0">
-                  <p>
-                    {evaluation.hasSurplusDecreased ? (
+                <p>
+                  {manualOffset < 0 ? (
+                    language === "id" ? (
                       <>
-                        Net surplus decreased due to recent expenses and is now below your{" "}
-                        <strong>{formatMoney(evaluation.surplusTriggerThreshold, currency)}</strong>{" "}
-                        trigger threshold — unmoved virtual savings reset to{" "}
-                        <strong>0 {displayCode}</strong>.
+                        Tabungan saat ini ditahan oleh penyesuaian manual Anda (
+                        <strong>{formatMoney(manualOffset, currency)}</strong>). Reset ke Otomatis di bawah
+                        untuk memulihkan perhitungan normal.
                       </>
                     ) : (
                       <>
-                        Progress stays at <strong>0 {displayCode}</strong> until net surplus reaches{" "}
-                        <strong>{formatMoney(evaluation.surplusTriggerThreshold, currency)}</strong>.{" "}
-                        <strong>{formatMoney(evaluation.amountToTrigger, currency)}</strong> more
-                        needed.
+                        Savings are currently held back by your manual adjustment (
+                        <strong>{formatMoney(manualOffset, currency)}</strong>). Reset to Auto below
+                        to restore normal calculation.
                       </>
-                    )}
-                  </p>
-                  {hasTransferredFunds && (
-                    <p className="text-[11px] text-emerald-300/90">
-                      Funds already transferred to a wallet remain untouched.
-                    </p>
+                    )
+                  ) : language === "id" ? (
+                    <>
+                      Saldo belum terklaim ({formatMoney(evaluation.floatingSpendableCash, currency)})
+                      belum melewati batas aman{" "}
+                      <strong>{formatMoney(evaluation.effectiveBalanceGate, currency)}</strong>. Butuh{" "}
+                      <strong>{formatMoney(evaluation.amountToTrigger, currency)}</strong> lagi — atau
+                      gunakan Penyesuaian Manual di Ringkasan.
+                    </>
+                  ) : (
+                    <>
+                      Unclaimed balance ({formatMoney(evaluation.floatingSpendableCash, currency)})
+                      hasn&apos;t passed your{" "}
+                      <strong>{formatMoney(evaluation.effectiveBalanceGate, currency)}</strong>{" "}
+                      safety floor yet.{" "}
+                      <strong>{formatMoney(evaluation.amountToTrigger, currency)}</strong> more
+                      needed — or use Manual Override in Overview.
+                    </>
                   )}
-                </div>
+                </p>
               </div>
               <span className="text-amber-300 font-bold shrink-0">{thresholdUnlockPercent}%</span>
             </div>
@@ -565,43 +647,19 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
             </div>
           </div>
         )}
-
-        {evaluation.status === "TRIGGERED" && evaluation.hasSurplusDecreased && (
-          <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/20 flex items-start gap-2.5 text-xs text-sky-100/90 leading-relaxed">
-            <Info className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
-            <div className="space-y-1 min-w-0">
-              <p>
-                Net surplus decreased by{" "}
-                <strong className="text-white">
-                  {formatMoney(evaluation.surplusDropAmount, currency)}
-                </strong>{" "}
-                due to recent expenses — unmoved virtual savings adjusted to{" "}
-                <strong className="text-white">
-                  {formatMoney(evaluation.availableSavings, currency)}
-                </strong>
-                .
-              </p>
-              {hasTransferredFunds && (
-                <p className="text-[11px] text-emerald-300/90">
-                  Funds already transferred to a wallet remain untouched.
-                </p>
-              )}
-            </div>
-          </div>
-        )}
       </div>
 
-      {/* ── Segmented Control: Overview | Allocations | Claimables | History ── */}
-      <div className="grid grid-cols-4 w-full p-1 rounded-2xl bg-[#141519] border border-white/8 gap-1">
+      {/* ── Segmented Control: Overview | Goals | Claim | History ── */}
+      <div
+        id="spotlight-savings-tabs"
+        className="grid grid-cols-4 w-full p-1 rounded-2xl bg-[#141519] border border-white/8 gap-1"
+      >
         {(
           [
-            { key: "OVERVIEW", label: "Overview" },
-            { key: "ALLOCATIONS", label: `Goals (${allocationResult.allocations.length})` },
-            {
-              key: "CLAIMABLES",
-              label: `Claim (${(plan.claimedAllocations || []).filter((c) => c.remainingAmount > 0).length})`,
-            },
-            { key: "HISTORY", label: `History (${(plan.periodHistory || []).length})` },
+            { key: "OVERVIEW", label: tr("Overview", "Ringkasan") },
+            { key: "ALLOCATIONS", label: `${tr("Goals", "Target")} (${allocationResult.allocations.length})` },
+            { key: "CLAIMABLES", label: `${tr("Claim", "Klaim")} (${activeClaimablesCount})` },
+            { key: "HISTORY", label: `${tr("History", "Riwayat")} (${(plan.periodHistory || []).length})` },
           ] as const
         ).map((tab) => {
           const active = subTab === tab.key;
@@ -632,19 +690,21 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
       {/* ── Sub-Tab Content ──────────────────────────────────────────────── */}
       {subTab === "OVERVIEW" ? (
         <div className="w-full space-y-4">
-          {/* Mini AI Coach: Daily Pace & Preset Recommendations */}
-          <SavingsMiniAiCard
-            plan={plan}
-            period={period}
-            evaluation={evaluation}
-            budgetComparison={budgetComparison}
-          />
+          {/* Mini AI Coach */}
+          <div id="spotlight-savings-coach" className="w-full">
+            <SavingsMiniAiCard
+              plan={plan}
+              period={period}
+              evaluation={evaluation}
+              budgetComparison={budgetComparison}
+            />
+          </div>
 
           {/* Cumulative Cashflow Summary */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="money-card p-4 bg-[#141519] border border-white/8 rounded-2xl min-w-0">
               <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
-                <span>Cumulative Income</span>
+                <span>{tr("Cumulative Income", "Total Pemasukan")}</span>
                 <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               </div>
               <p className="text-base font-extrabold text-emerald-400 truncate">
@@ -654,7 +714,7 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
 
             <div className="money-card p-4 bg-[#141519] border border-white/8 rounded-2xl min-w-0">
               <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
-                <span>Cumulative Expenses</span>
+                <span>{tr("Cumulative Expenses", "Total Pengeluaran")}</span>
                 <TrendingDown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               </div>
               <p className="text-base font-extrabold text-amber-300 truncate">
@@ -669,8 +729,8 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                 <Scale className="w-4 h-4" />
               </div>
               <div>
-                <p className="text-xs font-semibold text-white">Net Surplus</p>
-                <p className="text-[11px] text-slate-400">Income minus expenses</p>
+                <p className="text-xs font-semibold text-white">{tr("Net Surplus", "Surplus Bersih")}</p>
+                <p className="text-[11px] text-slate-400">{tr("Income minus expenses", "Pemasukan dikurangi pengeluaran")}</p>
               </div>
             </div>
             <p
@@ -687,10 +747,13 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-white font-bold text-sm">
-                  Starting vs. Ongoing Budget
+                  {tr("Starting vs. Ongoing Budget", "Anggaran Awal vs. Berjalan")}
                 </h3>
                 <p className="text-[11px] text-slate-400">
-                  Remaining {budgetComparison.daysRemaining}d in active period
+                  {tr(
+                    `Remaining ${budgetComparison.daysRemaining}d in active period`,
+                    `Sisa ${budgetComparison.daysRemaining} hari di periode aktif`
+                  )}
                 </p>
               </div>
               <Link
@@ -698,41 +761,43 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                 className="text-xs font-semibold hover:underline shrink-0"
                 style={{ color: "var(--color-primary-light)" }}
               >
-                Budgets →
+                {tr("Budgets →", "Anggaran →")}
               </Link>
             </div>
 
             {!budgetComparison.hasBudgets ? (
               <div className="p-4 rounded-2xl bg-white/4 border border-white/6 text-xs text-slate-400 flex items-center justify-between gap-3">
-                <span>No active budgets found for this period.</span>
+                <span>{tr("No active budgets found for this period.", "Tidak ada anggaran aktif untuk periode ini.")}</span>
                 <Link
                   href="/budgets"
                   className="px-3 py-1.5 rounded-xl bg-white/8 hover:bg-white/12 text-white font-semibold shrink-0"
                 >
-                  Set Budget
+                  {tr("Set Budget", "Atur Anggaran")}
                 </Link>
               </div>
             ) : (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="p-3.5 rounded-2xl bg-white/4 border border-white/6 min-w-0">
-                    <p className="text-[11px] text-slate-400 font-medium">Starting Budget</p>
+                    <p className="text-[11px] text-slate-400 font-medium">{tr("Starting Budget", "Anggaran Awal")}</p>
                     <p className="text-base font-extrabold text-white mt-0.5 truncate">
                       {formatMoney(budgetComparison.startingBudget, currency)}
                     </p>
                     <p className="text-[10px] text-slate-500 mt-0.5">
-                      {budgetComparison.budgetCount} budget
-                      {budgetComparison.budgetCount === 1 ? "" : "s"}
+                      {tr(
+                        `${budgetComparison.budgetCount} budget${budgetComparison.budgetCount === 1 ? "" : "s"}`,
+                        `${budgetComparison.budgetCount} anggaran`
+                      )}
                     </p>
                   </div>
 
                   <div className="p-3.5 rounded-2xl bg-white/4 border border-white/6 min-w-0">
-                    <p className="text-[11px] text-slate-400 font-medium">Ongoing Remaining</p>
+                    <p className="text-[11px] text-slate-400 font-medium">{tr("Ongoing Remaining", "Sisa Berjalan")}</p>
                     <p className="text-base font-extrabold text-emerald-400 mt-0.5 truncate">
                       {formatMoney(budgetComparison.ongoingRemainingBudget, currency)}
                     </p>
                     <p className="text-[10px] text-slate-500 mt-0.5">
-                      {budgetUsedPercent}% spent
+                      {tr(`${budgetUsedPercent}% spent`, `${budgetUsedPercent}% terpakai`)}
                     </p>
                   </div>
                 </div>
@@ -749,14 +814,66 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
             )}
           </div>
 
-          {/* Manual Savings Adjustment (Updates Minimum Balance Gate) */}
-          <div className="money-card w-full p-5 bg-[#141519] border border-white/8 rounded-3xl space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-white font-bold text-sm">Manual Savings Adjustment</h3>
-                <p className="text-[11px] text-slate-400">
-                  Add or remove savings manually — automatically adjusts your minimum balance gate (
-                  {formatMoney(evaluation.effectiveBalanceGate, currency)})
+          {/* Savings Override (Non-Destructive — Never Changes Normal Safety Floor) */}
+          <div
+            id="spotlight-savings-override"
+            className="money-card w-full p-5 bg-[#141519] border border-white/8 rounded-3xl space-y-3.5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-white font-bold text-sm">{tr("Manual Savings Override", "Penyesuaian Tabungan Manual")}</h3>
+                <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                  {tr(
+                    "Temporarily count more (or hold back) savings without altering your normal safety floor.",
+                    "Hitung lebih banyak (atau tahan) tabungan sementara tanpa mengubah batas aman normal Anda."
+                  )}
+                </p>
+              </div>
+              {hasManualOverride && (
+                <button
+                  type="button"
+                  disabled={adjustBusy}
+                  onClick={() => handleManualAdjustSavings("RESET")}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/8 hover:bg-white/14 text-slate-200 text-[11px] font-bold shrink-0 cursor-pointer transition-colors disabled:opacity-40"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>{tr("Reset", "Reset")}</span>
+                </button>
+              )}
+            </div>
+
+            {/* Clean Breakdown */}
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-2.5 rounded-xl bg-white/4 border border-white/6 min-w-0">
+                <p className="text-[10px] text-slate-400">{tr("Safety Floor", "Batas Aman")}</p>
+                <p className="text-xs font-bold text-white mt-0.5 truncate">
+                  {formatMoney(evaluation.effectiveBalanceGate, currency)}
+                </p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white/4 border border-white/6 min-w-0">
+                <p className="text-[10px] text-slate-400">{tr("Override", "Penyesuaian")}</p>
+                <p
+                  className={`text-xs font-bold mt-0.5 truncate ${
+                    manualOffset > 0
+                      ? "text-amber-300"
+                      : manualOffset < 0
+                      ? "text-sky-300"
+                      : "text-slate-300"
+                  }`}
+                >
+                  {manualOffset === 0
+                    ? tr("Auto (0)", "Otomatis (0)")
+                    : `${manualOffset > 0 ? "+" : ""}${formatMoney(manualOffset, currency)}`}
+                </p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-white/4 border border-white/6 min-w-0">
+                <p className="text-[10px] text-slate-400">{tr("Buffer Left", "Sisa Cadangan")}</p>
+                <p
+                  className={`text-xs font-bold mt-0.5 truncate ${
+                    evaluation.floorDipAmount > 0 ? "text-amber-300" : "text-emerald-400"
+                  }`}
+                >
+                  {formatMoney(evaluation.bufferRemaining, currency)}
                 </p>
               </div>
             </div>
@@ -765,17 +882,17 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
               <button
                 type="button"
                 onClick={openAdjustKeypad}
-                className="flex-1 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/8 border border-white/10 hover:border-emerald-400/60 text-xs text-left flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                className="flex-1 px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/8 border border-white/10 hover:border-emerald-400/60 text-xs text-left flex items-center justify-between gap-2 transition-colors cursor-pointer"
               >
                 {Number(adjustInput) > 0 ? (
                   <>
-                    <span className="text-white font-bold">
+                    <span className="text-white font-bold tabular-nums">
                       {formatThousands(Number(adjustInput))}
                     </span>
                     <span className="text-[11px] text-slate-400 font-semibold">{displayCode}</span>
                   </>
                 ) : (
-                  <span className="text-slate-400">Amount ({displayCode})</span>
+                  <span className="text-slate-400">{tr(`Enter amount (${displayCode})`, `Masukkan jumlah (${displayCode})`)}</span>
                 )}
               </button>
               <div className="flex items-center gap-2">
@@ -783,79 +900,141 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                   type="button"
                   disabled={adjustBusy}
                   onClick={() => handleManualAdjustSavings("ADD")}
-                  className="flex-1 sm:flex-none px-3 py-2 rounded-xl bg-emerald-600/85 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+                  className="flex-1 sm:flex-none px-3.5 py-2.5 rounded-xl bg-emerald-600/85 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Add Savings</span>
+                  <span>{tr("Boost", "Tambah")}</span>
                 </button>
                 <button
                   type="button"
                   disabled={adjustBusy || evaluation.availableSavings <= 0}
                   onClick={() => handleManualAdjustSavings("REMOVE")}
-                  className="flex-1 sm:flex-none px-3 py-2 rounded-xl bg-white/8 hover:bg-white/12 text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+                  className="flex-1 sm:flex-none px-3.5 py-2.5 rounded-xl bg-white/8 hover:bg-white/12 text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
                 >
                   <Minus className="w-3.5 h-3.5" />
-                  <span>Remove</span>
+                  <span>{tr("Hold Back", "Tahan")}</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Transfer History (if any) */}
-          {plan.planTransfers.length > 0 && (
-            <div className="money-card w-full p-5 bg-[#141519] border border-white/8 rounded-3xl space-y-3">
-              <h3 className="text-white font-bold text-sm">Goal-Reached Wallet Transfers</h3>
-              <div className="divide-y divide-white/5">
-                {plan.planTransfers.slice(0, 5).map((t) => (
-                  <div key={t._id} className="py-2.5 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
-                        <WalletIcon className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-white truncate">
-                          {t.allocationName || plan.name} → {t.walletName}
-                        </p>
-                        <p className="text-[11px] text-slate-400">
-                          {new Date(t.transferredAt).toLocaleDateString()}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="text-xs font-bold text-emerald-400 shrink-0">
-                      +{formatMoney(t.convertedAmount, t.walletCurrency)}
-                    </span>
+          <div id="spotlight-savings-activity" className="w-full space-y-4">
+            {/* Recent Goal Spends (With Targeted Undo!) */}
+            {spendRecords.length > 0 && (
+              <div className="money-card w-full p-5 bg-[#141519] border border-white/8 rounded-3xl space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ShoppingBag className="w-4 h-4 text-sky-400 shrink-0" />
+                    <h3 className="text-white font-bold text-sm truncate">
+                      {tr("Recent Goal Spends", "Pengeluaran Target Terbaru")}
+                    </h3>
                   </div>
-                ))}
+                  <span className="text-[10px] text-slate-400 shrink-0">
+                    {tr("Undo refunds & deletes tx", "Batal mengembalikan & hapus tx")}
+                  </span>
+                </div>
+                <div className="max-h-60 overflow-y-auto overscroll-contain pr-1.5 divide-y divide-white/5">
+                  {spendRecords.map((rec) => {
+                    const isUndone = Boolean(rec.revertedAt);
+                    return (
+                      <div
+                        key={rec._id}
+                        className="py-2.5 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p
+                              className={`text-xs font-semibold truncate ${
+                                isUndone ? "text-slate-500 line-through" : "text-white"
+                              }`}
+                            >
+                              {rec.allocationName}
+                            </p>
+                            {isUndone && (
+                              <span className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] text-slate-400 font-semibold">
+                                {tr("Undone", "Dibatalkan")}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-400 truncate">
+                            {rec.walletName} • {new Date(rec.spentAt).toLocaleDateString()}
+                            {rec.note ? ` • ${rec.note}` : ""}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`text-xs font-bold tabular-nums ${
+                              isUndone ? "text-slate-500 line-through" : "text-sky-300"
+                            }`}
+                          >
+                            -{formatMoney(rec.amount, currency)}
+                          </span>
+                          {!isUndone && (
+                            <button
+                              type="button"
+                              disabled={undoBusyId === rec._id}
+                              onClick={() => handleUndoSpend(rec._id, rec.allocationName)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/8 hover:bg-rose-500/20 border border-white/10 hover:border-rose-500/35 text-slate-200 hover:text-rose-200 text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-40"
+                              title={tr("Undo spend, refund wallet & remove transaction", "Batalkan pengeluaran, kembalikan saldo & hapus transaksi")}
+                            >
+                              <Undo2 className="w-3 h-3" />
+                              <span>{undoBusyId === rec._id ? "..." : tr("Undo", "Batal")}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Savings Activity & Audit Log */}
-          {plan.activityLogs && plan.activityLogs.length > 0 && (
+            {/* Savings Activity & Audit Log (Read-Only, Scrollable) */}
             <div className="money-card w-full p-5 bg-[#141519] border border-white/8 rounded-3xl space-y-3">
-              <div className="flex items-center gap-2">
-                <History className="w-4 h-4 text-sky-400 shrink-0" />
-                <h3 className="text-white font-bold text-sm">Activity &amp; Ledger Log</h3>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <History className="w-4 h-4 text-sky-400 shrink-0" />
+                  <h3 className="text-white font-bold text-sm truncate">
+                    {tr("Activity & Ledger Log", "Log Aktivitas & Buku Besar")}
+                  </h3>
+                </div>
+                <span className="text-[10px] text-slate-400 bg-white/5 border border-white/8 px-2 py-0.5 rounded-full shrink-0 tabular-nums">
+                  {plan.activityLogs && plan.activityLogs.length > 0
+                    ? `${plan.activityLogs.length} ${tr(
+                        plan.activityLogs.length === 1 ? "entry" : "entries",
+                        "entri"
+                      )}`
+                    : tr("Audit trail", "Jejak audit")}
+                </span>
               </div>
-              <div className="divide-y divide-white/5">
-                {plan.activityLogs.slice(0, 8).map((log) => (
-                  <div key={log._id} className="py-2.5 space-y-0.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-semibold text-white">{log.title}</p>
-                      <span className="text-[10px] text-slate-500 shrink-0">
-                        {new Date(log.createdAt).toLocaleDateString()}
-                      </span>
+              {!plan.activityLogs || plan.activityLogs.length === 0 ? (
+                <p className="text-[11px] text-slate-400 py-3 text-center">
+                  {tr(
+                    "No activity recorded yet. Changes to goals, overrides, and safety floor alerts will appear here.",
+                    "Belum ada aktivitas tercatat. Perubahan target, penyesuaian manual, dan peringatan batas aman akan muncul di sini."
+                  )}
+                </p>
+              ) : (
+                <div className="max-h-72 overflow-y-auto overscroll-contain pr-1.5 divide-y divide-white/5">
+                  {plan.activityLogs.map((log) => (
+                    <div key={log._id} className="py-2.5 space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-white">{log.title}</p>
+                        <span className="text-[10px] text-slate-500 shrink-0">
+                          {new Date(log.createdAt).toLocaleDateString()}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-relaxed">{log.message}</p>
                     </div>
-                    <p className="text-[11px] text-slate-400 leading-relaxed">{log.message}</p>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
+          </div>
         </div>
       ) : subTab === "ALLOCATIONS" ? (
-        /* ── Allocations Sub-Tab ─────────────────────────────────────────── */
-        <div className="w-full space-y-4">
+        /* ── Goals Sub-Tab ───────────────────────────────────────────────── */
+        <div id="spotlight-savings-goals-panel" className="w-full space-y-4">
           {allocationResult.rankGroups.length === 0 ? (
             <div className="money-card w-full p-7 bg-[#141519] border border-white/8 rounded-3xl text-center space-y-3">
               <div
@@ -867,10 +1046,12 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
               >
                 <Sparkles className="w-6 h-6" />
               </div>
-              <h3 className="text-white font-bold text-base">No Allocation Items Yet</h3>
+              <h3 className="text-white font-bold text-base">{tr("No Goals Yet", "Belum Ada Target")}</h3>
               <p className="text-xs text-slate-400">
-                Split your savings across prioritized goals with shared-rank percentage splits and
-                overflow cascading.
+                {tr(
+                  "Split your savings across prioritized goals with shared-rank percentage splits and overflow cascading.",
+                  "Bagi tabungan Anda ke berbagai target prioritas dengan pembagian persentase dan pelimpahan otomatis."
+                )}
               </p>
               <Link
                 href="/account/savings-plan/allocations"
@@ -878,7 +1059,7 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                 style={{ background: "var(--color-primary-gradient)" }}
               >
                 <Edit3 className="w-3.5 h-3.5" />
-                <span>Manage Allocations</span>
+                <span>{tr("Manage Goals", "Kelola Target")}</span>
               </Link>
             </div>
           ) : (
@@ -888,7 +1069,7 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                 className="w-full py-2.5 px-4 rounded-2xl bg-[#141519] hover:bg-white/6 border border-white/10 text-xs font-bold text-white flex items-center justify-center gap-2 transition-colors"
               >
                 <Edit3 className="w-3.5 h-3.5 text-[var(--color-primary-light)]" />
-                <span>Edit Priorities &amp; Splits</span>
+                <span>{tr("Edit Priorities & Splits", "Ubah Prioritas & Pembagian")}</span>
               </Link>
 
               {allocationResult.rankGroups.map((group) => (
@@ -906,12 +1087,12 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                           border: "1px solid var(--color-primary-border)",
                         }}
                       >
-                        Rank #{group.priorityRank}
+                        {tr(`Rank #${group.priorityRank}`, `Peringkat #${group.priorityRank}`)}
                       </span>
                       <span className="text-xs text-slate-400 font-medium">
                         {group.items.length === 1
-                          ? "Solo Priority"
-                          : `Shared (${group.percentageSum}%)`}
+                          ? tr("Solo Priority", "Prioritas Tunggal")
+                          : tr(`Shared (${group.percentageSum}%)`, `Berbagi (${group.percentageSum}%)`)}
                       </span>
                     </div>
                     <span className="text-xs font-semibold text-slate-300">
@@ -925,153 +1106,200 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                       group.items.length > 1 ? "md:grid-cols-2" : ""
                     } gap-3`}
                   >
-                    {group.items.map((item) => (
-                      <div
-                        key={item.id}
-                        className="w-full p-4 rounded-2xl bg-white/4 border border-white/8 space-y-3 flex flex-col justify-between min-w-0"
-                      >
-                        <div className="space-y-3">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <h4 className="text-white font-bold text-sm truncate">
-                                  {item.name}
-                                </h4>
-                                <span className="px-2 py-0.5 rounded-full bg-white/8 text-slate-300 text-[10px] font-bold">
-                                  {item.percentage}%
+                    {group.items.map((item) => {
+                      const alreadyClaimed = (plan.claimedAllocations || []).some(
+                        (c) => c.allocationId === item.id && c.remainingAmount > 0
+                      );
+                      const spentPct =
+                        item.targetAmount > 0
+                          ? Math.min(100, (item.spentAmount / item.targetAmount) * 100)
+                          : 0;
+                      const savedPct =
+                        item.targetAmount > 0
+                          ? Math.min(
+                              Math.max(0, 100 - spentPct),
+                              (item.allocatedAmount / item.targetAmount) * 100
+                            )
+                          : 0;
+                      const remainingToFinish = Math.max(
+                        0,
+                        item.effectiveTargetAmount - item.allocatedAmount
+                      );
+
+                      return (
+                        <div
+                          key={item.id}
+                          className="w-full p-4 rounded-2xl bg-white/4 border border-white/8 space-y-3 flex flex-col justify-between min-w-0"
+                        >
+                          <div className="space-y-3">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <h4 className="text-white font-bold text-sm truncate">
+                                    {item.name}
+                                  </h4>
+                                  <span className="px-2 py-0.5 rounded-full bg-white/8 text-slate-300 text-[10px] font-bold">
+                                    {item.percentage}%
+                                  </span>
+                                </div>
+                                <p className="text-xs text-slate-400 mt-1">
+                                  <span className="text-white font-semibold">
+                                    {formatMoney(item.allocatedAmount, currency)}
+                                  </span>{" "}
+                                  {tr("saved", "tersimpan")}
+                                  {item.spentAmount > 0 ? (
+                                    <span className="text-sky-300">
+                                      {" "}
+                                      + {formatMoney(item.spentAmount, currency)} {tr("spent", "terpakai")}
+                                    </span>
+                                  ) : null}{" "}
+                                  / {formatMoney(item.targetAmount, currency)}
+                                </p>
+                              </div>
+
+                              {item.isTargetReached && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold shrink-0">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  {tr("Reached", "Tercapai")}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Dual-Segment Progress Bar: Spent (sky) + Saved (theme/emerald) */}
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="text-slate-400">
+                                  {item.isTargetReached
+                                    ? tr("Completed", "Selesai")
+                                    : tr(
+                                        `${formatMoney(remainingToFinish, currency)} left`,
+                                        `Sisa ${formatMoney(remainingToFinish, currency)}`
+                                      )}
+                                </span>
+                                <span className="text-slate-200 font-bold">
+                                  {item.percentComplete}%
                                 </span>
                               </div>
-                              <p className="text-xs text-slate-400 mt-1">
-                                <span className="text-white font-semibold">
-                                  {formatMoney(item.allocatedAmount, currency)}
-                                </span>{" "}
-                                / {formatMoney(item.effectiveTargetAmount, currency)}
-                                {item.spentAmount > 0 && (
-                                  <span className="text-[10px] text-sky-300 ml-1.5">
-                                    ({formatMoney(item.spentAmount, currency)} redeemed)
-                                  </span>
+                              <div className="h-2.5 w-full rounded-full bg-white/8 overflow-hidden flex">
+                                {spentPct > 0 && (
+                                  <div
+                                    className="h-full transition-all duration-500 shrink-0"
+                                    style={{
+                                      width: `${spentPct}%`,
+                                      background: "linear-gradient(90deg, #0ea5e9, #38bdf8)",
+                                    }}
+                                    title={`${tr("Spent", "Terpakai")}: ${formatMoney(item.spentAmount, currency)}`}
+                                  />
                                 )}
-                              </p>
+                                {savedPct > 0 && (
+                                  <div
+                                    className="h-full transition-all duration-500 shrink-0"
+                                    style={{
+                                      width: `${savedPct}%`,
+                                      background: item.isTargetReached
+                                        ? "linear-gradient(90deg, #10b981, #34d399)"
+                                        : "var(--color-primary-gradient)",
+                                    }}
+                                    title={`${tr("Saved", "Tersimpan")}: ${formatMoney(item.allocatedAmount, currency)}`}
+                                  />
+                                )}
+                              </div>
+                              {item.spentAmount > 0 && (
+                                <div className="flex items-center gap-3 text-[10px] text-slate-400 pt-0.5 flex-wrap">
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="w-2 h-2 rounded-full bg-sky-400 inline-block" />
+                                    {tr("Spent", "Terpakai")}: {formatMoney(item.spentAmount, currency)}
+                                  </span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <span
+                                      className="w-2 h-2 rounded-full inline-block"
+                                      style={{
+                                        background: item.isTargetReached
+                                          ? "#10b981"
+                                          : "var(--color-primary)",
+                                      }}
+                                    />
+                                    {tr("Saved", "Tersimpan")}: {formatMoney(item.allocatedAmount, currency)}
+                                  </span>
+                                </div>
+                              )}
                             </div>
-
-                            {item.isTargetReached && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold shrink-0">
-                                <CheckCircle2 className="w-3 h-3" />
-                                Target Reached
-                              </span>
-                            )}
                           </div>
 
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between text-[11px]">
-                              <span className="text-slate-400">Progress</span>
-                              <span className="text-slate-200 font-bold">
-                                {item.percentComplete}%
-                              </span>
-                            </div>
-                            <div className="h-2 w-full rounded-full bg-white/8 overflow-hidden">
-                              <div
-                                className="h-full rounded-full transition-all duration-500"
-                                style={{
-                                  width: `${item.percentComplete}%`,
-                                  background: item.isTargetReached
-                                    ? "linear-gradient(90deg, #10b981, #34d399)"
-                                    : "var(--color-primary-gradient)",
-                                }}
-                              />
-                            </div>
-                          </div>
-                        </div>
-
-                        {(item.isTargetReached || item.transferredAmount > 0 || item.remainingSpendable > 0) && (
-                          <div className="pt-1 space-y-2">
-                            {item.isFullyTransferred ? (
-                              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400">
-                                <WalletIcon className="w-3.5 h-3.5 shrink-0" />
-                                <span>
-                                  Transferred to Wallet (
-                                  {formatMoney(item.transferredAmount, currency)} protected)
-                                </span>
-                              </span>
-                            ) : item.isTargetReached && item.remainingTransferable > 0 ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setTransferTarget({
-                                    allocationId: item.id,
-                                    targetLabel: item.name,
-                                    amount: item.remainingTransferable,
-                                  })
-                                }
-                                className="w-full py-2 px-3 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                              >
-                                <ArrowRightLeft className="w-3.5 h-3.5" />
-                                <span>Transfer to Wallet</span>
-                              </button>
-                            ) : item.transferredAmount > 0 ? (
-                              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400/90">
-                                <WalletIcon className="w-3.5 h-3.5 shrink-0" />
-                                <span>
-                                  {formatMoney(item.transferredAmount, currency)} transferred to
-                                  wallet (protected)
-                                </span>
-                              </span>
-                            ) : null}
-
-                            {item.isTargetReached && (() => {
-                              const alreadyClaimed = (plan.claimedAllocations || []).some(
-                                (c) => c.allocationId === item.id && c.remainingAmount > 0
-                              );
-                              return alreadyClaimed ? (
-                                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
-                                  <BookmarkCheck className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Locked in Claimables</span>
-                                </span>
-                              ) : (
+                          {/* Goal Actions */}
+                          {(alreadyClaimed || item.isTargetReached || item.remainingSpendable > 0) && (
+                            <div className="pt-1 space-y-2">
+                              {alreadyClaimed ? (
                                 <button
                                   type="button"
-                                  disabled={claimBusyId === item.id}
-                                  onClick={() => handleClaimAllocation(item.id)}
-                                  className="w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                                  onClick={() => setSubTab("CLAIMABLES")}
+                                  className="w-full py-2 px-3 rounded-xl bg-amber-500/12 hover:bg-amber-500/20 border border-amber-500/30 text-amber-200 text-xs font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer"
                                 >
-                                  <Lock className="w-3.5 h-3.5" />
-                                  <span>
-                                    {claimBusyId === item.id ? "Locking..." : "Lock to Claimables"}
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <BookmarkCheck className="w-3.5 h-3.5 shrink-0" />
+                                    <span>{tr("Locked in Claimables", "Terkunci di Klaim")}</span>
+                                  </span>
+                                  <span className="inline-flex items-center gap-1 text-[10px] text-amber-300">
+                                    <span>{tr("Manage", "Kelola")}</span>
+                                    <ArrowRight className="w-3 h-3" />
                                   </span>
                                 </button>
-                              );
-                            })()}
+                              ) : (
+                                <>
+                                  {item.isTargetReached && (
+                                    <button
+                                      type="button"
+                                      disabled={claimBusyId === item.id}
+                                      onClick={() => handleClaimAllocation(item.id)}
+                                      className="w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Lock className="w-3.5 h-3.5" />
+                                      <span>
+                                        {claimBusyId === item.id
+                                          ? tr("Locking...", "Mengunci...")
+                                          : tr("Lock to Claimables", "Kunci ke Klaim")}
+                                      </span>
+                                    </button>
+                                  )}
 
-                            {item.remainingSpendable > 0 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSpendTarget({
-                                    allocationId: item.id,
-                                    allocationName: item.name,
-                                    remainingSpendable: item.remainingSpendable,
-                                  })
-                                }
-                                className="w-full py-2 px-3 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/30 text-sky-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                              >
-                                <ShoppingBag className="w-3.5 h-3.5" />
-                                <span>
-                                  Spend From Goal ({formatMoney(item.remainingSpendable, currency)}{" "}
-                                  left)
-                                </span>
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                                  {item.remainingSpendable > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setSpendTarget({
+                                          allocationId: item.id,
+                                          allocationName: item.name,
+                                          remainingSpendable: item.remainingSpendable,
+                                          goalTotalTarget: item.targetAmount,
+                                          alreadySpent: item.spentAmount,
+                                          isInProgress: !item.isTargetReached,
+                                        })
+                                      }
+                                      className="w-full py-2 px-3 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/30 text-sky-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                                    >
+                                      <ShoppingBag className="w-3.5 h-3.5" />
+                                      <span>
+                                        {tr(
+                                          `Spend From Goal (${formatMoney(item.remainingSpendable, currency)} available)`,
+                                          `Gunakan Dana Target (${formatMoney(item.remainingSpendable, currency)} tersedia)`
+                                        )}
+                                      </span>
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               ))}
 
               {allocationResult.unallocatedSurplus > 0 && (
                 <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300 flex items-center justify-between">
-                  <span>Unallocated Surplus (goals 100% funded)</span>
+                  <span>{tr("Unallocated Surplus (goals 100% funded)", "Surplus Belum Dialokasikan (target 100% terpenuhi)")}</span>
                   <strong className="text-emerald-200">
                     {formatMoney(allocationResult.unallocatedSurplus, currency)}
                   </strong>
@@ -1082,20 +1310,24 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
         </div>
       ) : subTab === "CLAIMABLES" ? (
         /* ── Claimables Sub-Tab ──────────────────────────────────────────── */
-        <div className="w-full space-y-4">
+        <div id="spotlight-savings-claim-panel" className="w-full space-y-4">
           {!plan.claimedAllocations || plan.claimedAllocations.length === 0 ? (
             <div className="money-card w-full p-7 bg-[#141519] border border-white/8 rounded-3xl text-center space-y-2.5">
               <BookmarkCheck className="w-8 h-8 text-slate-400 mx-auto" />
-              <h3 className="text-white font-bold text-sm">No Claimable Allocations Yet</h3>
+              <h3 className="text-white font-bold text-sm">{tr("No Claimable Goals Yet", "Belum Ada Target yang Dapat Diklaim")}</h3>
               <p className="text-xs text-slate-400 leading-relaxed">
-                When an allocation goal reaches 100%, you can lock it into Claimables so it stays
-                protected even if an emergency expense lowers your balance.
+                {tr(
+                  "When a goal reaches 100%, lock it into Claimables so it stays earmarked and protected here until you redeem it.",
+                  "Saat target mencapai 100%, kunci ke dalam Klaim agar dananya tetap terlindungi di sini hingga Anda menggunakannya."
+                )}
               </p>
             </div>
           ) : (
             <div className="space-y-3">
               {plan.claimedAllocations.map((c) => {
                 const isSpent = c.remainingAmount <= 0;
+                const spentPct = c.amount > 0 ? Math.min(100, (c.spentAmount / c.amount) * 100) : 0;
+                const remainPct = Math.max(0, 100 - spentPct);
                 return (
                   <div
                     key={c._id}
@@ -1105,7 +1337,7 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                       <div className="min-w-0">
                         <h4 className="text-white font-bold text-sm truncate">{c.name}</h4>
                         <p className="text-[11px] text-slate-400 mt-0.5">
-                          Locked {new Date(c.claimedAt).toLocaleDateString()}
+                          {tr("Locked", "Dikunci")} {new Date(c.claimedAt).toLocaleDateString()}
                           {c.periodLabel ? ` • ${c.periodLabel}` : ""}
                         </p>
                       </div>
@@ -1116,36 +1348,61 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                             : "bg-emerald-500/15 border border-emerald-500/30 text-emerald-300"
                         }`}
                       >
-                        {isSpent ? "Redeemed" : "Claimable"}
+                        {isSpent ? tr("Redeemed", "Digunakan") : tr("Protected", "Terlindungi")}
                       </span>
                     </div>
 
-                    <div className="flex items-baseline justify-between text-xs">
-                      <span className="text-slate-400">Remaining Protected</span>
-                      <span className="text-base font-extrabold text-white">
-                        {formatMoney(c.remainingAmount, currency)}{" "}
-                        <span className="text-[11px] font-normal text-slate-400">
-                          / {formatMoney(c.amount, currency)}
+                    <div className="space-y-1.5">
+                      <div className="flex items-baseline justify-between text-xs">
+                        <span className="text-slate-400">{tr("Remaining Protected", "Sisa Terlindungi")}</span>
+                        <span className="text-base font-extrabold text-white">
+                          {formatMoney(c.remainingAmount, currency)}{" "}
+                          <span className="text-[11px] font-normal text-slate-400">
+                            / {formatMoney(c.amount, currency)}
+                          </span>
                         </span>
-                      </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-white/8 overflow-hidden flex">
+                        {spentPct > 0 && (
+                          <div
+                            className="h-full shrink-0"
+                            style={{
+                              width: `${spentPct}%`,
+                              background: "linear-gradient(90deg, #0ea5e9, #38bdf8)",
+                            }}
+                          />
+                        )}
+                        {remainPct > 0 && (
+                          <div
+                            className="h-full shrink-0"
+                            style={{
+                              width: `${remainPct}%`,
+                              background: "linear-gradient(90deg, #10b981, #34d399)",
+                            }}
+                          />
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-2 pt-1">
                       {!isSpent && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setSpendClaimableTarget({
+                          onClick={() =>
+                            setSpendTarget({
                               claimableId: c._id,
-                              name: c.name,
-                              remainingAmount: c.remainingAmount,
-                            });
-                            setSpendClaimableAmt(String(c.remainingAmount));
-                          }}
+                              allocationId: c.allocationId,
+                              allocationName: c.name,
+                              remainingSpendable: c.remainingAmount,
+                              goalTotalTarget: c.amount,
+                              alreadySpent: c.spentAmount,
+                              isInProgress: false,
+                            })
+                          }
                           className="flex-1 py-2 px-3 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/30 text-sky-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                         >
                           <ShoppingBag className="w-3.5 h-3.5" />
-                          <span>Redeem / Spend</span>
+                          <span>{tr("Redeem / Spend", "Tukar / Gunakan")}</span>
                         </button>
                       )}
                       <button
@@ -1153,10 +1410,10 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                         disabled={claimBusyId === c._id}
                         onClick={() => handleReleaseClaimable(c._id)}
                         className="py-2 px-3 rounded-xl bg-white/6 hover:bg-white/12 text-slate-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                        title="Release from Claimables"
+                        title={tr("Release from Claimables", "Lepaskan dari Klaim")}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>Release</span>
+                        <span>{tr("Release", "Lepaskan")}</span>
                       </button>
                     </div>
                   </div>
@@ -1167,14 +1424,16 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
         </div>
       ) : (
         /* ── Period History Sub-Tab ──────────────────────────────────────── */
-        <div className="w-full space-y-4">
+        <div id="spotlight-savings-history-panel" className="w-full space-y-4">
           {!plan.periodHistory || plan.periodHistory.length === 0 ? (
             <div className="money-card w-full p-7 bg-[#141519] border border-white/8 rounded-3xl text-center space-y-2.5">
               <History className="w-8 h-8 text-slate-400 mx-auto" />
-              <h3 className="text-white font-bold text-sm">No Past Period Recaps Yet</h3>
+              <h3 className="text-white font-bold text-sm">{tr("No Past Period Recaps Yet", "Belum Ada Rekap Periode Lalu")}</h3>
               <p className="text-xs text-slate-400 leading-relaxed">
-                When your active savings period ends, a complete recap of that period is
-                automatically saved here.
+                {tr(
+                  "When your active savings period ends, a complete recap of that period is automatically saved here.",
+                  "Saat periode tabungan aktif Anda berakhir, rekap lengkap periode tersebut otomatis disimpan di sini."
+                )}
               </p>
             </div>
           ) : (
@@ -1199,20 +1458,20 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                           : "bg-white/8 text-slate-300"
                       }`}
                     >
-                      {h.isTargetReached ? "Goal Reached" : "Archived"}
+                      {h.isTargetReached ? tr("Goal Reached", "Target Tercapai") : tr("Archived", "Diarsipkan")}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5 text-xs">
                     <div className="p-2.5 rounded-xl bg-white/4 border border-white/6">
-                      <p className="text-[10px] text-slate-400">Saved / Target</p>
+                      <p className="text-[10px] text-slate-400">{tr("Saved / Target", "Tersimpan / Target")}</p>
                       <p className="font-bold text-white mt-0.5 truncate">
                         {formatMoney(h.savedAmount, h.currency)} /{" "}
                         {formatMoney(h.targetAmount, h.currency)}
                       </p>
                     </div>
                     <div className="p-2.5 rounded-xl bg-white/4 border border-white/6">
-                      <p className="text-[10px] text-slate-400">Ending Balance</p>
+                      <p className="text-[10px] text-slate-400">{tr("Ending Balance", "Saldo Akhir")}</p>
                       <p className="font-bold text-slate-200 mt-0.5 truncate">
                         {formatMoney(h.totalScopedBalance, h.currency)}
                       </p>
@@ -1222,7 +1481,7 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                   {h.allocationsSnapshot && h.allocationsSnapshot.length > 0 && (
                     <div className="pt-1 border-t border-white/6 space-y-1.5">
                       <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Allocations Recap
+                        {tr("Goals Recap", "Rekap Target")}
                       </p>
                       {h.allocationsSnapshot.map((a, idx) => (
                         <div
@@ -1230,7 +1489,7 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
                           className="flex items-center justify-between text-[11px]"
                         >
                           <span className="text-slate-300 truncate">
-                            {a.name} {a.claimed ? "• Claimed" : ""}
+                            {a.name} {a.claimed ? `• ${tr("Claimed", "Diklaim")}` : ""}
                           </span>
                           <span className="text-white font-semibold shrink-0">
                             {formatMoney(a.allocatedAmount, h.currency)} /{" "}
@@ -1247,119 +1506,41 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
         </div>
       )}
 
-      {/* Redeem Claimable Modal */}
-      {spendClaimableTarget && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSpendClaimableSubmit}
-            className="w-full max-w-sm bg-[#141519] border border-white/12 rounded-3xl p-5 space-y-4 shadow-2xl"
-          >
-            <div>
-              <h3 className="text-white font-bold text-base">
-                Redeem {spendClaimableTarget.name}
-              </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Remaining protected:{" "}
-                {formatMoney(spendClaimableTarget.remainingAmount, currency)}
-              </p>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
-                Amount ({displayCode})
-              </label>
-              <input
-                type="number"
-                min="1"
-                step="any"
-                max={spendClaimableTarget.remainingAmount}
-                value={spendClaimableAmt}
-                onChange={(e) => setSpendClaimableAmt(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm focus:outline-none focus:border-sky-400"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">
-                Deduct from Wallet (optional)
-              </label>
-              <select
-                value={spendClaimableWalletId}
-                onChange={(e) => setSpendClaimableWalletId(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl bg-[#1b1d24] border border-white/10 text-white text-xs focus:outline-none focus:border-sky-400"
-              >
-                <option value="">Record redemption only (no wallet change)</option>
-                {wallets.map((w) => (
-                  <option key={w._id} value={w._id}>
-                    {w.name} ({formatMoney(w.balance, w.currency)})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setSpendClaimableTarget(null)}
-                className="flex-1 py-2.5 rounded-xl bg-white/6 hover:bg-white/10 text-slate-300 text-xs font-bold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={spendClaimableBusy}
-                className="flex-1 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-              >
-                {spendClaimableBusy ? "Saving..." : "Confirm Redeem"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Transfer to Wallet Modal */}
-      {transferTarget && (
-        <TransferToWalletModal
-          isOpen={Boolean(transferTarget)}
-          onClose={() => setTransferTarget(null)}
-          wallets={wallets}
-          planCurrency={currency}
-          targetLabel={transferTarget.targetLabel}
-          amount={transferTarget.amount}
-          allocationId={transferTarget.allocationId}
-          includedWalletIds={plan.includedWalletIds}
-          onExcludeWallet={handleExcludeWallet}
-          onSuccess={() => {
-            toast(`Transferred ${transferTarget.targetLabel} to wallet`, "success");
-            fetchPlan();
-            onWalletsRefresh?.();
-          }}
-        />
-      )}
-
-      {/* Spend From Fulfilled Allocation Modal */}
+      {/* Unified Spend / Redeem Modal (Used by BOTH Goals Tab and Claim Tab) */}
       {spendTarget && (
         <SpendAllocationModal
           isOpen={Boolean(spendTarget)}
           onClose={() => setSpendTarget(null)}
           wallets={wallets}
+          includedWalletIds={plan.includedWalletIds}
           planCurrency={currency}
           allocationId={spendTarget.allocationId}
+          claimableId={spendTarget.claimableId}
           allocationName={spendTarget.allocationName}
           remainingSpendable={spendTarget.remainingSpendable}
+          goalTotalTarget={spendTarget.goalTotalTarget}
+          alreadySpent={spendTarget.alreadySpent}
+          isInProgress={spendTarget.isInProgress}
           onSuccess={(savingsNotice) => {
-            toast(`Recorded spending from ${spendTarget.allocationName}`, "success");
+            toast(
+              tr(
+                `Recorded spending from ${spendTarget.allocationName}`,
+                `Pengeluaran dari ${spendTarget.allocationName} dicatat`
+              ),
+              "success"
+            );
             if (savingsNotice) toast(savingsNotice, "info");
             fetchPlan();
             onWalletsRefresh?.();
           }}
         />
       )}
-      {/* Custom Keypad Drawer for Manual Savings Adjustment */}
+
+      {/* Custom Keypad Drawer for Manual Savings Override */}
       <CustomKeypadDrawer
         isOpen={adjustKeypadOpen}
         onClose={() => setAdjustKeypadOpen(false)}
-        title="Manual Savings Adjustment"
+        title={tr("Manual Savings Override", "Penyesuaian Tabungan Manual")}
         currencyCode={displayCode}
         displayValue={formatKeypadDisplay(adjustKeypadValue)}
         value={adjustKeypadValue}
@@ -1376,10 +1557,20 @@ export default function SavingsPlanView({ wallets, onWalletsRefresh }: SavingsPl
               onClick={commitAdjustKeypad}
               className="w-full py-3.5 rounded-full bg-[#26282f] hover:bg-[#32353e] active:bg-[#1f2026] text-white font-bold text-sm tracking-wide transition-all shadow-md text-center cursor-pointer"
             >
-              Done
+              {tr("Done", "Selesai")}
             </button>
           </div>
         }
+      />
+
+      {/* Interactive Tour & Guide Overlay (Portaled to document.body) */}
+      <BudgetOnboardingTour
+        isOpen={isTourOpen}
+        onClose={() => onTourClose?.()}
+        onComplete={() => onTourComplete?.()}
+        onStepChange={handleTourStepChange}
+        steps={tourSteps}
+        ariaLabel={tr("Interactive Savings Plan guide tour", "Tur panduan interaktif Rencana Tabungan")}
       />
     </div>
   );

@@ -10,7 +10,11 @@ import { getExchangeRates, convertCurrency, convertToIDR } from "@/lib/currency"
 import { isLoanCategory, isClaimableCategory } from "@/lib/categories";
 import { notifyWalletTransactionActivity } from "@/lib/walletNotifications";
 import { getUserWalletPermissions } from "@/lib/walletPermissions";
-import { checkSavingsBalanceGuard } from "@/lib/savingsDrawdown";
+import {
+  appendSavingsActivityLog,
+  checkSavingsBalanceGuard,
+  type SavingsBalanceGuardResult,
+} from "@/lib/savingsDrawdown";
 
 async function getAuthContext(): Promise<{ userId: string; userEmail: string } | null> {
   const session = await auth();
@@ -138,6 +142,9 @@ export async function PATCH(
     (oldTx.type === "DEBT" || newType === "DEBT") &&
     isLoanCategory(oldTx.category, oldTx.subCategory) !== isLoanCategory(nextCategoryForCheck, nextSubCategoryForCheck);
 
+  let savingsWarning: string | undefined;
+  let savingsFloorMeta: { shortfall?: number; projectedBalance?: number; expectedMinimum?: number } | undefined;
+
   if (amountChanged || typeChanged || currencyChanged || walletChanged || subtypeChanged) {
     if (isNaN(newAmount) || !isFinite(newAmount) || newAmount <= 0) {
       return NextResponse.json({ error: "Invalid amount value" }, { status: 400 });
@@ -181,12 +188,33 @@ export async function PATCH(
       }
     }
     if (guardDeltas.length > 0) {
-      const guard = await checkSavingsBalanceGuard(userId, guardDeltas).catch(() => ({ allowed: true, error: undefined }));
-      if (!guard.allowed) {
+      const guard: SavingsBalanceGuardResult = await checkSavingsBalanceGuard(
+        userId,
+        guardDeltas,
+        { confirmBelowFloor: Boolean(body.confirmBelowFloor) }
+      ).catch(() => ({ allowed: true, mode: "OFF" as const }));
+      if (!guard.allowed && guard.requiresConfirm) {
         return NextResponse.json(
-          { error: guard.error || "Transaction edit blocked by Savings Plan Balance Guard." },
-          { status: 400 }
+          {
+            error: guard.error || "This edit dips below your Savings Plan Safety Floor. Save anyway?",
+            requiresConfirm: true,
+            code: "SAVINGS_FLOOR_CONFIRM",
+            warning: guard.warning,
+            shortfall: guard.shortfall,
+            projectedBalance: guard.projectedBalance,
+            expectedMinimum: guard.expectedMinimum,
+            currency: guard.currency,
+          },
+          { status: 409 }
         );
+      }
+      if (guard.warning) {
+        savingsWarning = guard.warning;
+        savingsFloorMeta = {
+          shortfall: guard.shortfall,
+          projectedBalance: guard.projectedBalance,
+          expectedMinimum: guard.expectedMinimum,
+        };
       }
     }
 
@@ -339,7 +367,23 @@ export async function PATCH(
     }).catch(console.error);
   }
 
-  return NextResponse.json({ success: true, transaction: updatedTx });
+  if (savingsWarning && updatedTx) {
+    appendSavingsActivityLog(userId, {
+      type: "BALANCE_BELOW_FLOOR",
+      title: "Balance dipped below safety floor",
+      message: `Edited "${(updatedTx as { title?: string }).title || oldTx.title}": ${savingsWarning}`,
+      amount: savingsFloorMeta?.shortfall,
+      previousAmount: savingsFloorMeta?.expectedMinimum,
+      newAmount: savingsFloorMeta?.projectedBalance,
+      walletId: notifyWalletId || undefined,
+    }).catch(() => {});
+  }
+
+  return NextResponse.json({
+    success: true,
+    transaction: updatedTx,
+    ...(savingsWarning ? { savingsWarning } : {}),
+  });
 }
 
 export async function DELETE(

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, use } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   X,
@@ -27,6 +28,7 @@ import {
   ArrowLeft,
   RotateCcw,
   Receipt,
+  PiggyBank,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -46,6 +48,7 @@ import {
   isClaimableCategory,
 } from "@/lib/categories";
 import { useToast } from "@/components/ui/Toast";
+import FormErrorBanner from "@/components/ui/FormErrorBanner";
 import { useWalletContext } from "@/hooks/useWalletContext";
 import CategoryPickerModal from "@/components/admin/CategoryPickerModal";
 import { useKeyboardOffset } from "@/hooks/useKeyboardOffset";
@@ -106,6 +109,8 @@ interface Transaction {
   eventName?: string;
   eventCurrency?: string;
   withPeople?: string[];
+  isFromSavingsGoal?: boolean;
+  savingsGoalName?: string;
   walletId?: {
     _id: string;
     name: string;
@@ -176,6 +181,12 @@ export default function TransactionDetailPage({
   // Delete popup state
   const [deleting, setDeleting] = useState(false);
 
+  // Safety Floor confirmation prompt (non-blocking override)
+  const [floorConfirmPrompt, setFloorConfirmPrompt] = useState<{
+    message: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+
   const [rates, setRates] = useState<Record<string, number>>({});
 
   // Full Edit popup state (Picture 3)
@@ -202,10 +213,47 @@ export default function TransactionDetailPage({
   const editWalletDropdownRef = useRef<HTMLDivElement>(null);
   const keyboardHeight = useKeyboardOffset();
   const editScrollContainerRef = useRef<HTMLDivElement>(null);
+  const editErrorBannerRef = useRef<HTMLDivElement>(null);
+  const isEditValidationBannerRef = useRef(false);
+  const [editError, setEditError] = useState("");
+  const [editAmountError, setEditAmountError] = useState(false);
+  const [editCategoryError, setEditCategoryError] = useState(false);
   const [editIsKeypadOpen, setEditIsKeypadOpen] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [navigatingToEvents, setNavigatingToEvents] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const showEditTopError = (msg: string, { scrollToTop = false, isFieldValidation = false } = {}) => {
+    isEditValidationBannerRef.current = isFieldValidation;
+    setEditError(msg);
+    if (scrollToTop) {
+      editScrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    requestAnimationFrame(() => {
+      editErrorBannerRef.current?.focus({ preventScroll: true });
+    });
+  };
+
+  const clearEditAmountErrorIfValid = (nextRaw: string) => {
+    if (!editAmountError) return;
+    const num = parseFloat(safeEvaluateMath(nextRaw).replace(/,/g, ""));
+    if (!isNaN(num) && num > 0) {
+      setEditAmountError(false);
+      if (!editCategoryError && isEditValidationBannerRef.current) {
+        setEditError("");
+        isEditValidationBannerRef.current = false;
+      }
+    }
+  };
+
+  const clearEditCategoryErrorIfValid = (nextCat: string) => {
+    if (!editCategoryError || !nextCat || !nextCat.trim()) return;
+    setEditCategoryError(false);
+    if (!editAmountError && isEditValidationBannerRef.current) {
+      setEditError("");
+      isEditValidationBannerRef.current = false;
+    }
+  };
 
   /** Format raw amount string with thousands commas for display (mirrors AddTransactionModal) */
   const formatEditDisplayAmount = (val: string): string => {
@@ -511,7 +559,7 @@ export default function TransactionDetailPage({
   };
 
   // Save Amount (Instant PATCH, no page reload)
-  const handleSaveAmount = async () => {
+  const handleSaveAmount = async (confirmBelowFloor = false) => {
     const evaluated = safeEvaluateMath(tempAmountRef.current);
     const num = parseFloat(evaluated);
     if (isNaN(num) || num <= 0) {
@@ -523,20 +571,33 @@ export default function TransactionDetailPage({
       const res = await fetch(`/api/finance/transactions/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: num }),
+        body: JSON.stringify({
+          amount: num,
+          ...(confirmBelowFloor === true ? { confirmBelowFloor: true } : {}),
+        }),
       });
 
       if (res.ok) {
         const data = await res.json();
         setTransaction(data.transaction);
+        setFloorConfirmPrompt(null);
         toast(tr("Amount updated", "Jumlah diperbarui"), "success");
+        if (data.savingsWarning) toast(data.savingsWarning, "info");
         setIsAmountModalOpen(false);
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("transaction-added"));
         }
         router.refresh();
       } else {
-        toast(tr("Failed to update amount", "Gagal memperbarui jumlah"), "error");
+        const err = await res.json().catch(() => null);
+        if (res.status === 409 && err?.requiresConfirm) {
+          setFloorConfirmPrompt({
+            message: err.error || tr("This change dips below your Safety Floor. Save anyway?", "Perubahan ini menurunkan saldo di bawah batas aman. Tetap simpan?"),
+            onConfirm: () => handleSaveAmount(true),
+          });
+          return;
+        }
+        toast(err?.error || tr("Failed to update amount", "Gagal memperbarui jumlah"), "error");
       }
     } catch {
       toast(tr("Error updating amount", "Terjadi kesalahan saat memperbarui jumlah"), "error");
@@ -639,6 +700,10 @@ export default function TransactionDetailPage({
       setEditWalletId(def._id);
     }
     setEditWalletDropdownOpen(false);
+    setEditError("");
+    setEditAmountError(false);
+    setEditCategoryError(false);
+    isEditValidationBannerRef.current = false;
     setIsEditModalOpen(true);
   };
 
@@ -653,20 +718,28 @@ export default function TransactionDetailPage({
   };
 
   // Save Full Edit (Instant PATCH, no page reload)
-  const handleSaveFullEdit = async () => {
+  const handleSaveFullEdit = async (confirmBelowFloor = false) => {
     setEditIsKeypadOpen(false);
     setEditWalletDropdownOpen(false);
     const evaluated = safeEvaluateMath(editRawAmountRef.current);
     const num = parseFloat(evaluated.replace(/,/g, ""));
-    if (isNaN(num) || num <= 0) {
-      toast(tr("Please enter a valid amount greater than 0", "Masukkan jumlah yang valid lebih dari 0"), "error");
-      return;
-    }
-    if (!editCategory) {
-      toast(tr("Please select a category", "Pilih kategori terlebih dahulu"), "error");
+    const isAmountValid = !isNaN(num) && num > 0;
+    const isCategoryValid = Boolean(editCategory && editCategory.trim().length > 0);
+    if (!isAmountValid || !isCategoryValid) {
+      setEditAmountError(!isAmountValid);
+      setEditCategoryError(!isCategoryValid);
+      const msg =
+        !isAmountValid && !isCategoryValid
+          ? tr("Please enter an amount greater than 0 and select a category.", "Masukkan jumlah lebih dari 0 dan pilih kategori.")
+          : !isAmountValid
+          ? tr("Please enter a valid amount greater than 0.", "Masukkan jumlah yang valid lebih dari 0.")
+          : tr("Please select a category.", "Pilih kategori terlebih dahulu.");
+      showEditTopError(msg, { scrollToTop: true, isFieldValidation: true });
       return;
     }
 
+    setEditError("");
+    isEditValidationBannerRef.current = false;
     setSavingEdit(true);
     try {
       const trimmedDesc = editDescription.trim();
@@ -686,6 +759,7 @@ export default function TransactionDetailPage({
         eventCurrency: editEventCurrency || null,
         tags: editEventName ? [editEventName] : [],
         receiptUrl: editReceiptUrl || null,
+        ...(confirmBelowFloor === true ? { confirmBelowFloor: true } : {}),
       };
 
       const res = await fetch(`/api/finance/transactions/${id}`, {
@@ -697,7 +771,9 @@ export default function TransactionDetailPage({
       if (res.ok) {
         const data = await res.json();
         setTransaction(data.transaction);
+        setFloorConfirmPrompt(null);
         toast(tr("Transaction updated", "Transaksi diperbarui"), "success");
+        if (data.savingsWarning) toast(data.savingsWarning, "info");
         setIsEditModalOpen(false);
         fetchDescriptions();
         if (typeof window !== "undefined") {
@@ -705,18 +781,27 @@ export default function TransactionDetailPage({
         }
         router.refresh();
       } else {
-        const err = await res.json();
-        toast(err.error || tr("Failed to update transaction", "Gagal memperbarui transaksi"), "error");
+        const err = await res.json().catch(() => null);
+        if (res.status === 409 && err?.requiresConfirm) {
+          setEditError("");
+          isEditValidationBannerRef.current = false;
+          setFloorConfirmPrompt({
+            message: err.error || tr("This edit dips below your Safety Floor. Save anyway?", "Perubahan ini menurunkan saldo di bawah batas aman. Tetap simpan?"),
+            onConfirm: () => handleSaveFullEdit(true),
+          });
+          return;
+        }
+        showEditTopError(err?.error || tr("Failed to update transaction.", "Gagal memperbarui transaksi."));
       }
     } catch {
-      toast(tr("Error updating transaction", "Terjadi kesalahan saat memperbarui transaksi"), "error");
+      showEditTopError(tr("Error updating transaction. Please try again.", "Terjadi kesalahan saat memperbarui transaksi. Silakan coba lagi."));
     } finally {
       setSavingEdit(false);
     }
   };
 
   // Duplicate Transaction
-  const handleConfirmDuplicate = async () => {
+  const handleConfirmDuplicate = async (confirmBelowFloor = false) => {
     if (!transaction) return;
     setDuplicating(true);
     try {
@@ -732,6 +817,7 @@ export default function TransactionDetailPage({
         description: transaction.description,
         tags: transaction.tags,
         debtParty: transaction.debtParty,
+        ...(confirmBelowFloor === true ? { confirmBelowFloor: true } : {}),
       };
 
       const res = await fetch("/api/finance/transactions", {
@@ -741,7 +827,10 @@ export default function TransactionDetailPage({
       });
 
       if (res.ok) {
+        const data = await res.json().catch(() => null);
+        setFloorConfirmPrompt(null);
         toast(tr("Transaction duplicated successfully", "Transaksi berhasil diduplikasi"), "success");
+        if (data?.savingsWarning) toast(data.savingsWarning, "info");
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("transaction-added"));
         }
@@ -749,8 +838,15 @@ export default function TransactionDetailPage({
         router.push("/transactions");
         router.refresh();
       } else {
-        const errData = await res.json();
-        toast(errData.error || tr("Failed to duplicate transaction", "Gagal menduplikasi transaksi"), "error");
+        const errData = await res.json().catch(() => null);
+        if (res.status === 409 && errData?.requiresConfirm) {
+          setFloorConfirmPrompt({
+            message: errData.error || tr("This transaction dips below your Safety Floor. Save anyway?", "Transaksi ini menurunkan saldo di bawah batas aman. Tetap simpan?"),
+            onConfirm: () => handleConfirmDuplicate(true),
+          });
+          return;
+        }
+        toast(errData?.error || tr("Failed to duplicate transaction", "Gagal menduplikasi transaksi"), "error");
       }
     } catch {
       toast(tr("Error duplicating transaction", "Terjadi kesalahan saat menduplikasi transaksi"), "error");
@@ -1114,6 +1210,16 @@ export default function TransactionDetailPage({
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 animate-pulse">
                           <AlertTriangle className="w-3 h-3" />
                           {tr("Category doesn't exist — Tap to fix", "Kategori tidak ditemukan — Ketuk untuk perbaiki")}
+                        </span>
+                      )}
+                      {transaction.isFromSavingsGoal && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                          <PiggyBank className="w-3 h-3" />
+                          <span>
+                            {transaction.savingsGoalName
+                              ? `Spent from Savings: ${transaction.savingsGoalName}`
+                              : tr("Spent from Savings Goal", "Dari Target Tabungan")}
+                          </span>
                         </span>
                       )}
                       {transaction.eventName && (
@@ -1523,7 +1629,7 @@ export default function TransactionDetailPage({
                   </button>
                   <h2 className="text-white text-base font-bold">Edit Amount</h2>
                   <button
-                    onClick={handleSaveAmount}
+                    onClick={() => handleSaveAmount(false)}
                     className="text-white text-sm font-bold tracking-wider hover:text-[var(--color-primary-light)] active:scale-95 transition-all cursor-pointer"
                   >
                     SAVE
@@ -1560,7 +1666,7 @@ export default function TransactionDetailPage({
                 <CustomKeypad
                   value={tempAmount}
                   onChange={(val) => setTempAmount(val)}
-                  onSubmit={handleSaveAmount}
+                  onSubmit={() => handleSaveAmount(false)}
                   onClose={() => setIsAmountModalOpen(false)}
                   quickOptions="none"
                   clearValue="0"
@@ -1585,7 +1691,14 @@ export default function TransactionDetailPage({
               {/* Top Bar matching Picture 3 */}
               <div className="flex items-center gap-4 px-5 pt-4 pb-3 border-b border-white/6 flex-shrink-0">
                 <button
-                  onClick={() => { setIsEditModalOpen(false); setEditIsKeypadOpen(false); }}
+                  onClick={() => {
+                    setIsEditModalOpen(false);
+                    setEditIsKeypadOpen(false);
+                    setEditError("");
+                    setEditAmountError(false);
+                    setEditCategoryError(false);
+                    isEditValidationBannerRef.current = false;
+                  }}
                   disabled={savingEdit}
                   className="w-10 h-10 rounded-full flex items-center justify-center text-slate-300 hover:text-white"
                 >
@@ -1593,6 +1706,14 @@ export default function TransactionDetailPage({
                 </button>
                 <h2 className="text-white text-lg font-bold">{tr("Edit transaction", "Ubah transaksi")}</h2>
               </div>
+
+              <FormErrorBanner
+                message={editError}
+                focusRef={editErrorBannerRef}
+                onDismiss={() => { setEditError(""); isEditValidationBannerRef.current = false; }}
+                dismissLabel={tr("Dismiss error", "Tutup pesan error")}
+                className="px-5 pt-2.5 pb-1"
+              />
 
               {/* Form Rows matching Picture 3 — scrollable body */}
               <div ref={editScrollContainerRef} className="flex-1 overflow-y-auto px-5 pt-3 space-y-5 pb-6">
@@ -1672,7 +1793,13 @@ export default function TransactionDetailPage({
 
                   {/* Row 2: Currency Badge & Amount — tap to open custom keypad */}
                   <div
-                    className={`py-3 border-b-2 cursor-text transition-colors duration-200 ${editIsKeypadOpen ? "border-red-400" : "border-red-500/60"}`}
+                    className={`py-3 border-b-2 cursor-text transition-colors duration-200 ${
+                      editAmountError
+                        ? "border-red-500 bg-red-500/5 px-3 -mx-3 rounded-xl"
+                        : editIsKeypadOpen
+                        ? "border-red-400"
+                        : "border-red-500/60"
+                    }`}
                     onClick={() => setEditIsKeypadOpen(true)}
                   >
                     <div className="flex items-center gap-3">
@@ -1687,31 +1814,69 @@ export default function TransactionDetailPage({
                           placeholder="0"
                           value={formatEditDisplayAmount(editRawAmount)}
                           onFocus={() => setEditIsKeypadOpen(true)}
+                          aria-label="Transaction amount"
+                          aria-invalid={editAmountError}
+                          aria-describedby={editAmountError ? "edit-tx-amount-error" : undefined}
                           className="w-full bg-transparent text-3xl font-normal text-[#ff5252] placeholder-[#ff5252]/40 outline-none cursor-text select-none"
                         />
-                        {editIsKeypadOpen && (
+                        {editIsKeypadOpen && !editAmountError && (
                           <span className="absolute right-0 top-1/2 -translate-y-1/2 w-0.5 h-7 bg-red-400 animate-pulse rounded-full" />
                         )}
                       </div>
+                      {editAmountError && (
+                        <div
+                          className="w-6 h-6 rounded-full bg-red-500 text-white font-bold text-xs flex items-center justify-center shadow-md shrink-0 select-none"
+                          aria-hidden="true"
+                        >
+                          !
+                        </div>
+                      )}
                     </div>
-                    {!editIsKeypadOpen && <p className="mt-1 text-[10px] text-slate-600 pl-1">Tap to enter amount</p>}
+                    {editAmountError ? (
+                      <p id="edit-tx-amount-error" className="mt-1.5 text-xs text-red-400 pl-1 font-medium">
+                        {tr("Enter an amount greater than 0.", "Masukkan jumlah lebih dari 0.")}
+                      </p>
+                    ) : (
+                      !editIsKeypadOpen && <p className="mt-1 text-[10px] text-slate-600 pl-1">Tap to enter amount</p>
+                    )}
                   </div>
 
                   {/* Row 3: Category Picker */}
-                  <div
-                    onClick={() => { setEditIsKeypadOpen(false); setEditCategoryPickerOpen(true); }}
-                    className="flex items-center gap-4 py-2 cursor-pointer group hover:opacity-90"
-                  >
-                    <div className="w-10 h-10 rounded-full flex items-center justify-center bg-[#1d1f27] border border-white/5 flex-shrink-0">
-                      <CategoryIcon
-                        categoryId={editCategory}
-                        subCategoryId={editSubCategory}
-                        size="md"
-                      />
-                    </div>
-                    <span className="text-white text-lg font-normal flex-1">
-                      {getCategoryDisplayName(editCategory, editSubCategory) || "Select Category"}
-                    </span>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => { setEditIsKeypadOpen(false); setEditCategoryPickerOpen(true); }}
+                      aria-describedby={editCategoryError ? "edit-tx-category-error" : undefined}
+                      className={`w-full flex items-center gap-4 py-2 text-left cursor-pointer group hover:opacity-90 transition-colors duration-200 ${
+                        editCategoryError ? "border-b-2 border-red-500" : ""
+                      }`}
+                    >
+                      <div
+                        className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${
+                          editCategoryError
+                            ? "bg-red-500/15 border-2 border-red-500"
+                            : "bg-[#1d1f27] border border-white/5"
+                        }`}
+                      >
+                        <CategoryIcon
+                          categoryId={editCategory}
+                          subCategoryId={editSubCategory}
+                          size="md"
+                        />
+                      </div>
+                      <span
+                        className={`text-lg font-normal flex-1 ${
+                          editCategoryError ? "text-red-400" : "text-white"
+                        }`}
+                      >
+                        {getCategoryDisplayName(editCategory, editSubCategory) || "Select Category"}
+                      </span>
+                    </button>
+                    {editCategoryError && (
+                      <p id="edit-tx-category-error" className="mt-1.5 text-xs text-red-400 pl-1 font-medium">
+                        {tr("Please select a category.", "Pilih kategori terlebih dahulu.")}
+                      </p>
+                    )}
                   </div>
 
                   {/* Row 4: Description with Smart Options */}
@@ -1956,7 +2121,7 @@ export default function TransactionDetailPage({
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={handleSaveFullEdit}
+                  onClick={() => handleSaveFullEdit(false)}
                   disabled={savingEdit}
                   className="w-full py-3.5 rounded-full bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white font-bold text-base shadow-xl active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
                   style={{ boxShadow: "0 6px 20px -4px var(--color-primary-glow)" }}
@@ -1975,6 +2140,7 @@ export default function TransactionDetailPage({
                 onSelect={(cat, sub) => {
                   setEditCategory(cat);
                   setEditSubCategory(sub);
+                  clearEditCategoryErrorIfValid(cat);
                   setEditCategoryPickerOpen(false);
                 }}
               />
@@ -2048,7 +2214,7 @@ export default function TransactionDetailPage({
                 displayValue={formatEditDisplayAmount(editRawAmount)}
                 valueColorClassName="text-[#ff5252]"
                 value={editRawAmount}
-                onChange={(val) => setEditRawAmount(val)}
+                onChange={(val) => { setEditRawAmount(val); clearEditAmountErrorIfValid(val); }}
                 onSubmit={handleEditAmountEnter}
                 submitOnMathEvaluate={true}
                 quickOptions="amounts"
@@ -2234,7 +2400,7 @@ export default function TransactionDetailPage({
                 </button>
                 <button
                   type="button"
-                  onClick={handleConfirmDuplicate}
+                  onClick={() => handleConfirmDuplicate(false)}
                   disabled={duplicating}
                   className="w-full py-3 rounded-2xl bg-[var(--color-primary)] hover:brightness-110 active:brightness-95 text-white text-sm font-bold transition-all shadow-lg disabled:opacity-50"
                   style={{ boxShadow: "0 4px 14px var(--color-primary-glow)" }}
@@ -2322,7 +2488,7 @@ export default function TransactionDetailPage({
                       <X className="w-6 h-6" />
                     </button>
                     <h2 className="text-white text-lg font-bold">
-                      {isClaimable ? tr("Claim Receivable", "Klaim Piutang") : isReceivable ? tr("Collect / Mark Repaid", "Tagih / Tandai Lunas") : isLoan ? tr("Return Money", "Kembalikan Uang") : tr("Pay Debt", "Bayar Utang")}
+                      {isReceivable ? tr("Collect Receivable", "Tagih Piutang") : isLoan ? tr("Return Money", "Kembalikan Uang") : tr("Pay Debt", "Bayar Utang")}
                     </h2>
                   </div>
 
@@ -2346,7 +2512,7 @@ export default function TransactionDetailPage({
                       <div className="min-w-0">
                         <p className="text-white font-bold text-sm truncate">{partyName}</p>
                         <p className="text-[11px] text-slate-400">
-                          {isClaimable ? tr("Payer / Source", "Pembayar / Sumber") : isReceivable ? tr("Borrower", "Peminjam") : isLoan ? tr("Lender", "Pemberi Pinjaman") : tr("Creditor", "Kreditur")}
+                          {isReceivable ? tr("Payer / Source", "Pembayar / Sumber") : isLoan ? tr("Lender", "Pemberi Pinjaman") : tr("Creditor", "Kreditur")}
                         </p>
                       </div>
                     </div>
@@ -2699,6 +2865,52 @@ export default function TransactionDetailPage({
           }}
         />
       )}
+      {/* ── Safety Floor Confirmation Dialog (Portaled above all sheets) ── */}
+      {floorConfirmPrompt && typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="w-full max-w-sm bg-[#141519] border border-amber-500/35 rounded-3xl p-5 shadow-2xl space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-300 shrink-0">
+                  <AlertTriangle className="w-4 h-4" />
+                </div>
+                <div className="space-y-1 min-w-0">
+                  <h3 className="text-white font-bold text-sm">
+                    {tr("Below Safety Floor", "Di Bawah Batas Aman")}
+                  </h3>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    {floorConfirmPrompt.message}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setFloorConfirmPrompt(null)}
+                  className="flex-1 py-2.5 rounded-full bg-white/6 hover:bg-white/12 text-slate-200 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  {tr("Cancel", "Batal")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const action = floorConfirmPrompt.onConfirm;
+                    setFloorConfirmPrompt(null);
+                    void action();
+                  }}
+                  className="flex-1 py-2.5 rounded-full bg-amber-500 hover:bg-amber-400 text-[#0c0d10] text-xs font-bold transition-colors cursor-pointer"
+                >
+                  {tr("Save Anyway", "Tetap Simpan")}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
