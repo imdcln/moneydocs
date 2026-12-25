@@ -675,7 +675,7 @@ body {
     opacity: 0.65;
   }
   50% {
-    transform: translateY(4px);
+    transform: translateY(-4px);
     opacity: 1;
   }
 }
