@@ -1,6 +1,7 @@
 /**
  * Migration script: copies all collections from "test" → "moneydocs"
- * Run with: node scripts/migrate-test-to-moneydocs.mjs
+ * Run with: MONGODB_URI="mongodb://..." node scripts/migrate-test-to-moneydocs.mjs
+ * (or with Node 20.6+: node --env-file=.env.local scripts/migrate-test-to-moneydocs.mjs)
  */
 
 import { MongoClient } from "mongodb";
@@ -12,13 +13,28 @@ try {
   dns.setServers(["8.8.8.8", "1.1.1.1", "8.8.4.4"]);
 } catch {}
 
-// Build URIs for both databases from the same cluster credentials
-const BASE_URI =
-  "mongodb://Vercel-Admin-dclnedocs:kj3x5mxp7jzHJ6WP@ac-ml0lqls-shard-00-00.twqvkoa.mongodb.net:27017,ac-ml0lqls-shard-00-01.twqvkoa.mongodb.net:27017,ac-ml0lqls-shard-00-02.twqvkoa.mongodb.net:27017";
-const OPTS = "ssl=true&replicaSet=atlas-xtm21f-shard-0&authSource=admin&retryWrites=true&w=majority";
+// Read connection URI from environment variable (never hardcode credentials)
+const rawUri = process.env.MONGODB_URI;
+if (!rawUri) {
+  console.error("❌ Missing MONGODB_URI environment variable.");
+  console.error("   Run with: MONGODB_URI=\"mongodb://...\" node scripts/migrate-test-to-moneydocs.mjs");
+  console.error("   Or:       node --env-file=.env.local scripts/migrate-test-to-moneydocs.mjs");
+  process.exit(1);
+}
 
-const SOURCE_URI = `${BASE_URI}/test?${OPTS}`;
-const TARGET_URI = `${BASE_URI}/moneydocs?${OPTS}`;
+const DEFAULT_OPTS = "ssl=true&replicaSet=atlas-xtm21f-shard-0&authSource=admin&retryWrites=true&w=majority";
+
+function withDatabase(uri, dbName) {
+  const [withoutQuery, existingQuery] = uri.split("?");
+  const schemeEnd = withoutQuery.indexOf("://");
+  const pathStart = schemeEnd === -1 ? -1 : withoutQuery.indexOf("/", schemeEnd + 3);
+  const baseUri = pathStart === -1 ? withoutQuery : withoutQuery.slice(0, pathStart);
+  const opts = existingQuery || DEFAULT_OPTS;
+  return `${baseUri}/${dbName}?${opts}`;
+}
+
+const SOURCE_URI = withDatabase(rawUri, "test");
+const TARGET_URI = withDatabase(rawUri, "moneydocs");
 
 async function migrate() {
   const sourceClient = new MongoClient(SOURCE_URI);
