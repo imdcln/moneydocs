@@ -3,7 +3,12 @@
 import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { Eye, EyeOff, HelpCircle } from "lucide-react";
-import { formatMoney } from "@/lib/currency";
+import {
+  CURRENCY_INFO,
+  formatMoney,
+  getCurrencySymbol,
+  type SupportedCurrency,
+} from "@/lib/currency";
 import { useLanguage } from "@/context/LanguageContext";
 import type { TotalBalanceHistory, BalanceHistoryPoint } from "@/lib/balanceHistory";
 
@@ -27,6 +32,33 @@ const RANGE_OPTIONS: { key: TimeRangeKey; days: number | null }[] = [
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+function getCurrencyDecimals(currencyCode: string): number {
+  const upper = (currencyCode || "IDR").toUpperCase();
+  const normalized = upper === "NTD" ? "TWD" : upper;
+  return CURRENCY_INFO[normalized as SupportedCurrency]?.decimals ?? 2;
+}
+
+function roundToCurrency(value: number, decimals: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const factor = Math.pow(10, decimals);
+  const rounded = Math.round(value * factor) / factor;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+function formatCompactDelta(absAmount: number, currencyCode: string): string {
+  const symbol = getCurrencySymbol(currencyCode);
+  if (absAmount >= 1_000_000_000) {
+    return `${symbol} ${(absAmount / 1_000_000_000).toFixed(1).replace(/\.0$/, "")}B`;
+  }
+  if (absAmount >= 1_000_000) {
+    return `${symbol} ${(absAmount / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  }
+  if (absAmount >= 10_000) {
+    return `${symbol} ${(absAmount / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
+  }
+  return formatMoney(absAmount, currencyCode);
+}
 
 interface TotalBalanceCardProps {
   totalBalanceConverted: number;
@@ -133,14 +165,35 @@ export default function TotalBalanceCard({
       ? visiblePoints[scrubIndex]
       : null;
 
+  const currencyDecimals = getCurrencyDecimals(globalCurrency);
   const displayedBalance = activePoint ? activePoint.balance : totalBalanceConverted;
   const startBalance = visiblePoints[0]?.balance ?? displayedBalance;
-  const netDelta = displayedBalance - startBalance;
+  const netDelta = roundToCurrency(displayedBalance - startBalance, currencyDecimals);
   const pctDelta =
     startBalance > 0 ? (netDelta / startBalance) * 100 : null;
 
   const isPositive = netDelta > 0;
   const isNegative = netDelta < 0;
+  const absDelta = Math.abs(netDelta);
+  const deltaSign = isPositive ? "+" : isNegative ? "-" : "";
+  const fullDeltaText = `${deltaSign}${formatMoney(absDelta, globalCurrency)}`;
+  const compactDeltaText = `${deltaSign}${formatCompactDelta(absDelta, globalCurrency)}`;
+  const showPct = pctDelta !== null && Math.abs(pctDelta) >= 0.1;
+  const fullPctText = showPct
+    ? `(${isPositive ? "+" : ""}${
+        Math.abs(pctDelta) >= 100 ? Math.round(pctDelta) : pctDelta.toFixed(1)
+      }%)`
+    : null;
+  const badgePctText = showPct
+    ? Math.abs(pctDelta) > 999
+      ? isPositive
+        ? "(>+999%)"
+        : "(<-999%)"
+      : fullPctText
+    : null;
+  const fullDeltaTitle = `${isPositive ? "↗" : isNegative ? "↘" : "—"} ${fullDeltaText}${
+    fullPctText ? ` ${fullPctText}` : ""
+  }`;
 
   const walletCount = history.includedWalletCount;
   const excludedCount = history.excludedWalletCount;
@@ -197,7 +250,7 @@ export default function TotalBalanceCard({
         style={{ background: "var(--color-primary-subtle)" }}
       />
 
-      <div className="relative space-y-3.5">
+      <div className="relative space-y-3.5 @container">
         {/* Card top row: label + info + privacy toggle */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
@@ -237,14 +290,18 @@ export default function TotalBalanceCard({
               : `≈ ${formatMoney(displayedBalance, globalCurrency)}`}
           </p>
 
-          <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
-            <p className="text-xs text-slate-400 font-medium truncate">
+          <div className="flex items-center justify-between gap-2 flex-nowrap min-w-0 min-h-[22px] pt-0.5">
+            <p
+              title={subtitleText}
+              className="min-w-0 flex-1 text-[11px] sm:text-xs text-slate-400 font-medium truncate"
+            >
               {subtitleText}
             </p>
 
             {visiblePoints.length >= 2 && (
               <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums flex-shrink-0 ${
+                title={hideBalance ? undefined : fullDeltaTitle}
+                className={`inline-flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] leading-tight font-semibold tabular-nums whitespace-nowrap shrink-0 ${
                   hideBalance
                     ? "bg-white/5 text-slate-400"
                     : isPositive
@@ -259,18 +316,10 @@ export default function TotalBalanceCard({
                 ) : (
                   <>
                     <span>{isPositive ? "↗" : isNegative ? "↘" : "—"}</span>
-                    <span>
-                      {isPositive ? "+" : ""}
-                      {formatMoney(netDelta, globalCurrency)}
-                    </span>
-                    {pctDelta !== null && Math.abs(pctDelta) >= 0.1 && (
-                      <span className="opacity-80">
-                        ({isPositive ? "+" : ""}
-                        {Math.abs(pctDelta) >= 100
-                          ? Math.round(pctDelta)
-                          : pctDelta.toFixed(1)}
-                        %)
-                      </span>
+                    <span className="hidden @[360px]:inline">{fullDeltaText}</span>
+                    <span className="@[360px]:hidden">{compactDeltaText}</span>
+                    {badgePctText && (
+                      <span className="opacity-80">{badgePctText}</span>
                     )}
                   </>
                 )}

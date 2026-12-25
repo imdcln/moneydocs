@@ -54,14 +54,37 @@ export default async function WrappedPage() {
       if (userDoc.name) userName = userDoc.name;
       if (userDoc.baseCurrency) userCurrency = userDoc.baseCurrency;
 
-      const sharedWallets = await Wallet.find({ "sharedWith.email": userEmail })
-        .select("_id userId sharedWith")
-        .lean();
+      const [ownedWallets, sharedWallets] = await Promise.all([
+        Wallet.find({ userId: userDoc._id })
+          .select("_id excludeFromTotal")
+          .lean(),
+        Wallet.find({ "sharedWith.email": userEmail })
+          .select("_id userId sharedWith excludeFromTotal")
+          .lean(),
+      ]);
+
+      const excludedWalletIds = new Set<string>();
+      for (const w of ownedWallets) {
+        if (w.excludeFromTotal) {
+          excludedWalletIds.add(String(w._id));
+        }
+      }
 
       const readableSharedWalletIds = sharedWallets
-        .filter((w) =>
-          getUserWalletPermissions(w as never, userEmail, userId).transactions.read
-        )
+        .filter((w) => {
+          const isOwner = String(w.userId) === userId;
+          const memberEntry = w.sharedWith?.find(
+            (m) => m.email?.toLowerCase().trim() === userEmail
+          );
+          const isExcluded = isOwner
+            ? Boolean(w.excludeFromTotal)
+            : Boolean(memberEntry?.excludeFromTotal);
+          if (isExcluded) {
+            excludedWalletIds.add(String(w._id));
+            return false;
+          }
+          return getUserWalletPermissions(w as never, userEmail, userId).transactions.read;
+        })
         .map((w) => w._id);
 
       const startOfYear = new Date(selectedYear, 0, 1, 0, 0, 0, 0);
@@ -77,10 +100,11 @@ export default async function WrappedPage() {
         ],
       })
         .select(
-          "type title amount currency category subCategory date excludeFromReport debtRepaidAmount debtStatus description"
+          "walletId type title amount currency category subCategory date excludeFromReport debtRepaidAmount debtStatus description"
         )
         .lean()) as Array<{
         _id: unknown;
+        walletId?: Types.ObjectId | string | null;
         type: "EXPENSE" | "INCOME" | "DEBT" | "RECEIVABLE";
         title: string;
         amount: number;
@@ -94,7 +118,14 @@ export default async function WrappedPage() {
         description?: string;
       }>;
 
-      realTransactions = rawTxDocs.map((tx) => ({
+      const filteredTxDocs =
+        excludedWalletIds.size > 0
+          ? rawTxDocs.filter(
+              (tx) => !tx.walletId || !excludedWalletIds.has(String(tx.walletId))
+            )
+          : rawTxDocs;
+
+      realTransactions = filteredTxDocs.map((tx) => ({
         _id: String(tx._id),
         type: tx.type,
         title: tx.title,

@@ -204,7 +204,9 @@ export default function WrappedViewer({
   const userToggledMuteRef = useRef(false);
   const dragStartY = useRef<number | null>(null);
   const dragStartX = useRef<number | null>(null);
-  const wheelCooldownRef = useRef<number>(0);
+  const dragStartScrollTopRef = useRef(0);
+  const dragHasOverflowRef = useRef(false);
+  const slideScrollRef = useRef<HTMLDivElement | null>(null);
   const autoTimerRef = useRef<number | null>(null);
   const remainingMsRef = useRef<number>(SLIDE_DURATIONS[0] ?? 5500);
   const startedAtRef = useRef<number>(0);
@@ -400,13 +402,29 @@ export default function WrappedViewer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [currentDuration, goNext, goPrev]);
 
-  // Touch swipe gestures: DOWN -> Next, UP -> Previous
+  // Touch swipe gestures: UP (bottom -> top) -> Next, DOWN (top -> bottom) -> Previous
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     const touch = e.touches[0];
     if (!touch) return;
     dragStartY.current = touch.clientY;
     dragStartX.current = touch.clientX;
+    const scroller = slideScrollRef.current;
+    if (scroller && scroller.scrollHeight > scroller.clientHeight + 2) {
+      dragHasOverflowRef.current = true;
+      dragStartScrollTopRef.current = scroller.scrollTop;
+    } else {
+      dragHasOverflowRef.current = false;
+      dragStartScrollTopRef.current = 0;
+    }
     setIsHolding(true);
+  };
+
+  const handleTouchCancel = () => {
+    dragStartY.current = null;
+    dragStartX.current = null;
+    dragHasOverflowRef.current = false;
+    dragStartScrollTopRef.current = 0;
+    setIsHolding(false);
   };
 
   const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -416,31 +434,32 @@ export default function WrappedViewer({
     if (!touch) return;
     const dy = touch.clientY - dragStartY.current;
     const dx = touch.clientX - dragStartX.current;
+    const hadOverflow = dragHasOverflowRef.current;
+    const startScrollTop = dragStartScrollTopRef.current;
     dragStartY.current = null;
     dragStartX.current = null;
+    dragHasOverflowRef.current = false;
+    dragStartScrollTopRef.current = 0;
 
     if (Math.abs(dy) > 46 && Math.abs(dy) > Math.abs(dx) * 1.15) {
-      if (dy > 0) {
+      const scroller = slideScrollRef.current;
+      // When the slide overflows, only switch slides if the drag started at the matching scroll edge
+      if (hadOverflow && scroller) {
+        if (dy < 0) {
+          const startedAtBottom =
+            startScrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
+          if (!startedAtBottom) return;
+        } else {
+          const startedAtTop = startScrollTop <= 2;
+          if (!startedAtTop) return;
+        }
+      }
+
+      if (dy < 0) {
         goNext();
       } else {
         goPrev();
       }
-    }
-  };
-
-  // Mouse wheel / trackpad vertical navigation
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (Math.abs(e.deltaY) < 30 || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) {
-      return;
-    }
-    const now = Date.now();
-    if (now - wheelCooldownRef.current < 550) return;
-    wheelCooldownRef.current = now;
-
-    if (e.deltaY > 0) {
-      goNext();
-    } else {
-      goPrev();
     }
   };
 
@@ -497,7 +516,7 @@ export default function WrappedViewer({
 
   return (
     <div
-      className={`min-h-dvh w-full flex items-center justify-center p-0 sm:py-8 sm:px-6 overflow-x-hidden ${SURFACE.backdrop}`}
+      className={`min-h-dvh w-full flex items-center justify-center p-0 sm:py-8 sm:px-6 overflow-x-hidden overscroll-y-none ${SURFACE.backdrop}`}
     >
       {/* Optional Background Instrumental Audio (BigRicePiano) */}
       <audio
@@ -523,7 +542,7 @@ export default function WrappedViewer({
         className={`relative w-full h-dvh sm:h-[min(860px,calc(100dvh-4rem))] sm:max-w-[430px] sm:rounded-[2.25rem] sm:border flex flex-col overflow-hidden shadow-[0_32px_90px_-18px_rgba(0,0,0,0.8)] select-none ${SURFACE.frame}`}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        onWheel={handleWheel}
+        onTouchCancel={handleTouchCancel}
       >
         {/* Ambient Background Glow Layer */}
         <div
@@ -662,11 +681,13 @@ export default function WrappedViewer({
           onPointerLeave={() => setIsHolding(false)}
         >
           <div
+            ref={slideScrollRef}
             key={animKey}
-            className={`relative z-20 flex-1 min-h-0 flex flex-col justify-center overflow-y-auto scrollbar-hide py-1 ${
+            className={`relative z-20 flex-1 min-h-0 flex flex-col overflow-y-auto overscroll-y-contain scrollbar-hide py-1 ${
               direction === "next" ? "wrapped-enter-next" : "wrapped-enter-prev"
             }`}
           >
+            <div className="my-auto w-full">
             {/* SLIDE 1: INTRO */}
             {slideIndex === 0 && (
               <div className="space-y-6">
@@ -1687,6 +1708,7 @@ export default function WrappedViewer({
                 </div>
               </div>
             )}
+            </div>
           </div>
         </main>
 
@@ -1700,32 +1722,32 @@ export default function WrappedViewer({
               type="button"
               onClick={goNext}
               className={`inline-flex flex-col items-center gap-0.5 cursor-pointer bg-transparent border-0 p-1 focus:outline-none ${SURFACE.subtleText}`}
-              aria-label="Slide down for next"
+              aria-label={tr("Swipe up for next", "Geser ke atas untuk lanjut")}
             >
+              <ChevronUp className="w-4 h-4 wrapped-bounce-cue" />
               <span className="text-[10px] font-semibold tracking-wide">
                 {slideIndex === 0
-                  ? tr("Swipe down to explore", "Geser ke bawah untuk mulai")
+                  ? tr("Swipe up to explore", "Geser ke atas untuk mulai")
                   : isHolding || isPaused
-                  ? tr("Paused · Swipe down for next", "Dijeda · Geser ke bawah")
-                  : tr("Swipe down for next", "Geser ke bawah untuk lanjut")}
+                  ? tr("Paused · Swipe up for next", "Dijeda · Geser ke atas")
+                  : tr("Swipe up for next", "Geser ke atas untuk lanjut")}
               </span>
-              <ChevronDown className="w-4 h-4 wrapped-bounce-cue" />
             </button>
           ) : (
             <button
               type="button"
               onClick={goPrev}
               className={`inline-flex items-center gap-1.5 cursor-pointer bg-transparent border-0 p-1 text-[10px] font-semibold tracking-wide focus:outline-none ${SURFACE.subtleText}`}
-              aria-label={tr("Swipe up to go back", "Geser ke atas untuk kembali")}
+              aria-label={tr("Swipe down to go back", "Geser ke bawah untuk kembali")}
             >
-              <ChevronUp className="w-3.5 h-3.5" />
-              <span>{tr("Swipe up to revisit", "Geser ke atas untuk lihat lagi")}</span>
+              <span>{tr("Swipe down to revisit", "Geser ke bawah untuk lihat lagi")}</span>
+              <ChevronDown className="w-3.5 h-3.5" />
             </button>
           )}
         </footer>
 
         <span className="sr-only">
-          Swipe down or press Arrow Down for next slide. Swipe up or press Arrow Up for previous slide. Press Space to pause or resume.
+          Swipe up or press Arrow Down for next slide. Swipe down or press Arrow Up for previous slide. Press Space to pause or resume.
         </span>
       </div>
     </div>
